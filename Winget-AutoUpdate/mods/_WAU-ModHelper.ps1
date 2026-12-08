@@ -8,9 +8,10 @@
 #   - manuell zum Testen
 #
 # Update auslassen: Skip-ModUpdate "Grund"
-#   - in WAU 2.5.x und 2.6.x per 'continue': WAU springt zur naechsten App.
-#     WAU 2.5 wertet Rueckgabewert und Exit-Code von -preinstall NICHT aus,
-#     'exit 101' o. ae. haelt das Update dort also nicht auf.
+#   - in WAU per 'continue': WAU springt zur naechsten App. Funktioniert im Original
+#     (2.5.x, 2.6+) und im Fork mit try/catch um den -preinstall-Aufruf.
+#   - Bestandene Pruefung: Complete-ModPreCheck setzt $LASTEXITCODE auf 0 (der Fork
+#     bricht bei Exit-Code <> 0 ab).
 #   - ausserhalb von WAU per 'exit 1': winget-install.ps1 bricht die Installation ab.
 #   - Skip-ModUpdate NIE innerhalb einer eigenen Schleife im Mod aufrufen,
 #     'continue' wuerde sonst diese Schleife treffen.
@@ -22,10 +23,11 @@
 # Logs:   <WAU>\logs\mods.log (ausfuehrlich), Entscheidungen zusaetzlich in updates.log
 #         als "-> MODSKIP <AppId>: ..." bzw. "-> MODWARN ..." / "-> MOD ..."
 # Status: <WAU>\ModState\<AppId>.state.json  (vorher laufende Dienste/Tray-Programme)
+#         Ordner nur fuer SYSTEM/Administratoren, siehe Region 'Statusordner'
 #         <WAU>\ModState\<AppId>.defer.txt   (Beginn eines Aufschubs, fuer -MaxDeferDays)
 # =====================================================================================
 
-$Script:ModHelperVersion = '1.0.0'
+$Script:ModHelperVersion = '1.1.0'
 
 #region Kontext
 $Script:ModFile = [string]$MyInvocation.PSCommandPath
@@ -144,17 +146,19 @@ function Skip-ModUpdate {
     if ($MaxDeferDays -gt 0 -and $Script:ModAppId) {
         $f = Get-ModDeferFile
         $first = $null
-        try {
-            if (Test-Path -LiteralPath $f) { $first = [datetime]::Parse((Get-Content -LiteralPath $f -Raw).Trim(), [Globalization.CultureInfo]::InvariantCulture) }
+        $raw = Read-ModStateFile -Path $f
+        if ($raw) {
+            try { $first = [datetime]::Parse($raw.Trim(), [Globalization.CultureInfo]::InvariantCulture) } catch { $first = $null }
+            # Datum in der Zukunft = unbrauchbar (sonst liesse sich ein Update endlos aufschieben)
+            if ($first -and $first -gt (Get-Date).AddMinutes(5)) { $first = $null }
         }
-        catch { $first = $null }
         if (-not $first) {
             $first = Get-Date
-            try {
-                if (-not (Test-Path -LiteralPath $Script:ModStateDir)) { $null = New-Item -Path $Script:ModStateDir -ItemType Directory -Force }
-                Set-Content -LiteralPath $f -Value $first.ToString('o') -Encoding ASCII
+            if (-not (Write-ModStateFile -Path $f -Value $first.ToString('o')) -and (Test-ModAdmin)) {
+                # Ohne gespeicherten Beginn wuerde jeder Lauf neu aufschieben - lieber aktualisieren
+                Write-ModLog ('Aufschub kann nicht gespeichert werden - Update laeuft trotz: {0}' -f $Reason) 'WARN'
+                return
             }
-            catch { }
         }
         if (((Get-Date) - $first).TotalDays -ge $MaxDeferDays) {
             Write-ModLog ("Aufschub seit {0:dd.MM.yyyy HH:mm} abgelaufen (max. {1} Tage) - Update laeuft trotz: {2}" -f $first, $MaxDeferDays, $Reason) 'WARN'
@@ -171,6 +175,10 @@ function Complete-ModPreCheck {
     # Am Ende eines -preinstall: alle Pruefungen bestanden
     Clear-ModDefer
     Write-ModLog 'Vorpruefung bestanden - Update darf laufen' 'OK' -Wau
+    # Exit-Code ausdruecklich auf 0: Das angepasste Update-App (Fork) wertet $LASTEXITCODE
+    # nach dem Mod aus. Ohne Ruecksetzen bliebe z. B. der Fehlercode eines vorher
+    # gescheiterten winget-Aufrufs stehen und das Update wuerde faelschlich abgebrochen.
+    $global:LASTEXITCODE = 0
 }
 #endregion
 
@@ -364,28 +372,164 @@ function Stop-ModService {
     return $ok
 }
 
-function Start-ModInUserSession {
-    # Tray-Programme nach dem Update wieder in der Sitzung des Benutzers starten
+function Get-ModProcessOwnerSid {
+    param([int]$Id)
+    try {
+        $cim = Get-CimInstance -ClassName Win32_Process -Filter ('ProcessId={0}' -f $Id) -ErrorAction Stop
+        if (-not $cim) { return '' }
+        $r = Invoke-CimMethod -InputObject $cim -MethodName GetOwnerSid -ErrorAction Stop
+        return [string]$r.Sid
+    }
+    catch { return '' }
+}
+
+function Test-ModUserLoggedOn {
+    # $true, wenn der Benutzer (SID) eine Sitzung mit explorer.exe hat
+    param([string]$UserSid)
+    if (-not $UserSid) { return $false }
+    foreach ($p in @(Get-CimInstance -ClassName Win32_Process -Filter "Name='explorer.exe'" -ErrorAction SilentlyContinue)) {
+        if ((Get-ModProcessOwnerSid -Id ([int]$p.ProcessId)) -eq $UserSid) { return $true }
+    }
+    return $false
+}
+
+function Test-ModTrustedProgramPath {
+    # Nur Programme unter Program Files (Benutzer koennen dort nichts ablegen)
     param([string]$Path)
-    if (-not $Path -or -not (Test-Path -LiteralPath $Path)) { return }
-    if ([Diagnostics.Process]::GetCurrentProcess().SessionId -ne 0) {
+    if (-not $Path) { return $false }
+    try { $full = [IO.Path]::GetFullPath($Path) } catch { return $false }
+    if ($full -ne $Path) { return $false }
+    foreach ($root in @($env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:ProgramW6432)) {
+        if ($root -and (Test-ModPathUnder -Path $full -Root $root)) { return $true }
+    }
+    return $false
+}
+
+function Start-ModAsUser {
+    # Startet ein Programm (z. B. Tray-App nach dem Update) als der angemeldete Benutzer in
+    # dessen Sitzung - mit dessen normalen Rechten, NICHT als SYSTEM.
+    # Weg: einmalige geplante Aufgabe mit dem Benutzer als Prinzipal (nur wenn angemeldet,
+    # ohne Erhoehung). Das Loeschen der Aufgabe beendet das gestartete Programm nicht.
+    param([string]$Path, [string]$UserSid)
+    if (-not (Test-ModTrustedProgramPath -Path $Path)) {
+        Write-ModLog ('Nicht gestartet (nur Programme unter Program Files): {0}' -f $Path) 'WARN'
+        return
+    }
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
+        Write-ModLog ('Nicht gestartet, Datei fehlt nach dem Update: {0}' -f $Path) 'WARN'
+        return
+    }
+    $me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    if ($UserSid -and $me -eq $UserSid) {
         Start-Process -FilePath $Path -ErrorAction SilentlyContinue
         return
     }
-    if (-not (Get-Process -Name 'explorer' -ErrorAction SilentlyContinue)) {
-        Write-ModLog ('Kein Benutzer angemeldet - {0} startet bei der naechsten Anmeldung' -f $Path)
+    if (-not (Test-ModUserLoggedOn -UserSid $UserSid)) {
+        Write-ModLog ('Benutzer nicht mehr angemeldet - {0} startet bei der naechsten Anmeldung' -f $Path)
         return
     }
-    $serviceUI = Join-Path $Script:WAURoot 'ServiceUI.exe'
-    if (-not (Test-Path -LiteralPath $serviceUI)) {
-        Write-ModLog ('ServiceUI.exe fehlt - {0} startet erst bei der naechsten Anmeldung' -f $Path) 'WARN'
-        return
-    }
+    $taskPath = '\WAU\'
+    $taskName = 'WAU-ModStart-{0}' -f ([guid]::NewGuid().ToString('N').Substring(0, 12))
     try {
-        Start-Process -FilePath $serviceUI -ArgumentList ('-process:explorer.exe "{0}"' -f $Path) -WindowStyle Hidden -ErrorAction Stop
-        Write-ModLog ('Im Benutzerkontext gestartet: {0}' -f $Path)
+        $action = New-ScheduledTaskAction -Execute $Path -WorkingDirectory (Split-Path -Path $Path -Parent)
+        $principal = New-ScheduledTaskPrincipal -UserId $UserSid -LogonType Interactive -RunLevel Limited
+        $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew
+        $null = Register-ScheduledTask -TaskName $taskName -TaskPath $taskPath -Action $action -Principal $principal -Settings $settings -Force -ErrorAction Stop
+        Start-ScheduledTask -TaskName $taskName -TaskPath $taskPath -ErrorAction Stop
+        $deadline = (Get-Date).AddSeconds(20)
+        $started = $false
+        do {
+            Start-Sleep -Seconds 1
+            $started = @(Get-CimInstance -ClassName Win32_Process -Filter ("Name='{0}'" -f ([IO.Path]::GetFileName($Path))) -ErrorAction SilentlyContinue |
+                Where-Object { $_.ExecutablePath -eq $Path }).Count -gt 0
+        } until ($started -or (Get-Date) -gt $deadline)
+        if ($started) { Write-ModLog ('Als Benutzer wieder gestartet: {0}' -f $Path) }
+        else { Write-ModLog ('Start als Benutzer nicht bestaetigt: {0}' -f $Path) 'WARN' }
     }
-    catch { Write-ModLog ('Start im Benutzerkontext fehlgeschlagen: {0}' -f $_.Exception.Message) 'WARN' }
+    catch { Write-ModLog ('Start als Benutzer fehlgeschlagen: {0}' -f $_.Exception.Message) 'WARN' }
+    finally { Unregister-ScheduledTask -TaskName $taskName -TaskPath $taskPath -Confirm:$false -ErrorAction SilentlyContinue }
+}
+#endregion
+
+#region Statusordner (abgesichert)
+# <WAU>\ModState wird als SYSTEM gelesen. Unter ProgramData duerfen normale Benutzer
+# standardmaessig Dateien und Unterordner anlegen. Deshalb:
+#   - Ordner nur fuer SYSTEM und Administratoren (keine Vererbung, Besitzer Administratoren)
+#   - ein fremder Ordner (anderer Besitzer oder Verknuepfung) wird beiseite gelegt, nicht benutzt
+#   - Dateien werden nur gelesen, wenn ihr Besitzer SYSTEM oder Administratoren ist
+#   - im Benutzerkontext (ohne Adminrechte) wird nichts geschrieben
+$Script:ModTrustedSids = @('S-1-5-18', 'S-1-5-32-544')
+
+function Get-ModOwnerSid {
+    param([string]$Path)
+    try { return [string](Get-Acl -LiteralPath $Path -ErrorAction Stop).GetOwner([Security.Principal.SecurityIdentifier]).Value }
+    catch { return '' }
+}
+
+function Test-ModTrustedItem {
+    param([string]$Path)
+    $item = Get-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
+    if (-not $item) { return $false }
+    if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { return $false }
+    return ($Script:ModTrustedSids -contains (Get-ModOwnerSid -Path $Path))
+}
+
+function Protect-ModStateDir {
+    # Besitzer Administratoren, keine Vererbung, Vollzugriff nur SYSTEM und Administratoren
+    param([string]$Path)
+    $acl = New-Object System.Security.AccessControl.DirectorySecurity
+    $acl.SetOwner([Security.Principal.SecurityIdentifier]'S-1-5-32-544')
+    $acl.SetAccessRuleProtection($true, $false)
+    foreach ($sid in $Script:ModTrustedSids) {
+        $rule = New-Object System.Security.AccessControl.FileSystemAccessRule(([Security.Principal.SecurityIdentifier]$sid), 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow')
+        $acl.AddAccessRule($rule)
+    }
+    Set-Acl -LiteralPath $Path -AclObject $acl -ErrorAction Stop
+}
+
+function Initialize-ModStateDir {
+    if (-not (Test-ModAdmin)) { return $false }
+    $dir = $Script:ModStateDir
+    try {
+        if ((Test-Path -LiteralPath $dir) -and -not (Test-ModTrustedItem -Path $dir)) {
+            $aside = '{0}.untrusted-{1:yyyyMMddHHmmss}-{2}' -f $dir, (Get-Date), ([guid]::NewGuid().ToString('N').Substring(0, 6))
+            [IO.Directory]::Move($dir, $aside)
+            Write-ModLog ('ModState-Ordner hatte fremden Besitzer und wurde beiseite gelegt: {0}' -f $aside) 'WARN' -Wau
+        }
+        if (-not (Test-Path -LiteralPath $dir)) { $null = New-Item -Path $dir -ItemType Directory -Force -ErrorAction Stop }
+        Protect-ModStateDir -Path $dir
+        return $true
+    }
+    catch {
+        Write-ModLog ('ModState-Ordner nicht nutzbar: {0}' -f $_.Exception.Message) 'WARN'
+        return $false
+    }
+}
+
+function Read-ModStateFile {
+    # Inhalt oder $null. Dateien mit fremdem Besitzer werden geloescht und ignoriert.
+    param([string]$Path)
+    if (-not (Test-Path -LiteralPath $Path)) { return $null }
+    if (-not (Test-ModTrustedItem -Path (Split-Path -Path $Path -Parent)) -or -not (Test-ModTrustedItem -Path $Path)) {
+        Write-ModLog ('Statusdatei ignoriert (fremder Besitzer): {0}' -f $Path) 'WARN' -Wau
+        if (Test-ModAdmin) { Remove-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue }
+        return $null
+    }
+    try { return [string](Get-Content -LiteralPath $Path -Raw -ErrorAction Stop) } catch { return $null }
+}
+
+function Write-ModStateFile {
+    param([string]$Path, [string]$Value)
+    if (-not (Initialize-ModStateDir)) { return $false }
+    try {
+        if ((Test-Path -LiteralPath $Path) -and -not (Test-ModTrustedItem -Path $Path)) { Remove-Item -LiteralPath $Path -Force -ErrorAction Stop }
+        Set-Content -LiteralPath $Path -Value $Value -Encoding UTF8 -ErrorAction Stop
+        return $true
+    }
+    catch {
+        Write-ModLog ('Statusdatei nicht geschrieben: {0}' -f $_.Exception.Message) 'WARN'
+        return $false
+    }
 }
 #endregion
 
@@ -396,30 +540,40 @@ function Get-ModStateFile {
 }
 
 function Save-ModState {
-    # Merkt sich, welche Dienste laufen und welche Programme (Tray) offen sind
+    # Merkt sich laufende Dienste und offene Programme (Tray) samt Benutzer
     param([string[]]$Service, [string[]]$ProcessName)
     $svc = @()
     if ($Service) { $svc = @(Get-Service -Name $Service -ErrorAction SilentlyContinue | Where-Object { $_.Status -eq 'Running' } | ForEach-Object { $_.Name }) }
     $exe = @()
-    if ($ProcessName) { $exe = @(Get-ModProcess -Name $ProcessName | Where-Object { $_.Path } | ForEach-Object { $_.Path } | Select-Object -Unique) }
+    if ($ProcessName) {
+        $seen = @{}
+        foreach ($p in @(Get-ModProcess -Name $ProcessName | Where-Object { $_.Path })) {
+            $sid = Get-ModProcessOwnerSid -Id $p.Id
+            # nur echte Benutzer (lokal/Domaene oder Entra ID), keine Dienstkonten
+            if ($sid -notmatch '^S-1-(5-21|12-1)-') { continue }
+            $key = '{0}|{1}' -f $p.Path, $sid
+            if ($seen.ContainsKey($key)) { continue }
+            $seen[$key] = $true
+            $exe += [pscustomobject]@{ Path = $p.Path; UserSid = $sid }
+        }
+    }
     if ($svc.Count -eq 0 -and $exe.Count -eq 0) { return }
     $state = [pscustomobject]@{ AppId = $Script:ModAppId; Saved = (Get-Date).ToString('o'); Services = $svc; Processes = $exe }
-    try {
-        if (-not (Test-Path -LiteralPath $Script:ModStateDir)) { $null = New-Item -Path $Script:ModStateDir -ItemType Directory -Force }
-        $state | ConvertTo-Json -Depth 3 | Set-Content -LiteralPath (Get-ModStateFile) -Encoding UTF8
-        Write-ModLog ('Zustand gesichert - Dienste: {0}; Programme: {1}' -f ($svc -join ', '), ($exe -join ', '))
+    if (Write-ModStateFile -Path (Get-ModStateFile) -Value ($state | ConvertTo-Json -Depth 4)) {
+        Write-ModLog ('Zustand gesichert - Dienste: {0}; Programme: {1}' -f ($svc -join ', '), (($exe | ForEach-Object { $_.Path }) -join ', '))
     }
-    catch { Write-ModLog ('Zustand konnte nicht gesichert werden: {0}' -f $_.Exception.Message) 'WARN' }
 }
 
 function Restore-ModState {
-    # Startet vorher laufende Dienste/Programme wieder. Ohne Statusdatei passiert nichts.
+    # Startet vorher laufende Dienste/Programme wieder. Ohne (vertrauenswuerdige) Statusdatei passiert nichts.
     param([string]$AppId = $Script:ModAppId)
     $file = Get-ModStateFile -AppId $AppId
-    if (-not (Test-Path -LiteralPath $file)) { return }
-    try { $state = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json } catch { $state = $null }
+    $raw = Read-ModStateFile -Path $file
+    $state = $null
+    if ($raw) { try { $state = $raw | ConvertFrom-Json } catch { $state = $null } }
     if ($state) {
         foreach ($name in @($state.Services)) {
+            if (-not $name) { continue }
             $s = Get-Service -Name $name -ErrorAction SilentlyContinue
             if (-not $s) { Write-ModLog ('Dienst {0} existiert nicht mehr' -f $name) 'WARN'; continue }
             if ($s.Status -eq 'Running') { continue }
@@ -430,14 +584,19 @@ function Restore-ModState {
             }
             catch { Write-ModLog ('Dienst {0} startet nicht: {1}' -f $name, $_.Exception.Message) 'WARN' }
         }
-        foreach ($exe in @($state.Processes)) {
-            if (-not $exe) { continue }
-            $running = @(Get-CimInstance -ClassName Win32_Process -Filter ("Name='{0}'" -f ([IO.Path]::GetFileName($exe))) -ErrorAction SilentlyContinue |
-                Where-Object { $_.ExecutablePath -eq $exe })
-            if ($running.Count -eq 0) { Start-ModInUserSession -Path $exe }
+        foreach ($entry in @($state.Processes)) {
+            if (-not $entry) { continue }
+            # Statusdateien der Version 1.0.x enthielten nur den Pfad, ohne Benutzer
+            if ($entry -is [string]) { $path = $entry; $sid = '' } else { $path = [string]$entry.Path; $sid = [string]$entry.UserSid }
+            if (-not $path) { continue }
+            $running = @(Get-CimInstance -ClassName Win32_Process -Filter ("Name='{0}'" -f ([IO.Path]::GetFileName($path))) -ErrorAction SilentlyContinue |
+                Where-Object { $_.ExecutablePath -eq $path })
+            if ($running.Count -gt 0) { continue }
+            if (-not $sid) { Write-ModLog ('{0} startet bei der naechsten Anmeldung' -f $path); continue }
+            Start-ModAsUser -Path $path -UserSid $sid
         }
     }
-    Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue
+    if (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue }
 }
 #endregion
 

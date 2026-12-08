@@ -6,12 +6,18 @@ Update sicherheitshalber aus.
 
 ## Wie ein Mod ein Update verhindert
 
-WAU 2.5 wertet Rueckgabewert und Exit-Code von `-preinstall` **nicht** aus
-(`exit 101` o. ae. hielt das Update nie auf). Der Helfer bricht deshalb mit
-`Skip-ModUpdate "Grund"` ab:
+Der Helfer bricht mit `Skip-ModUpdate "Grund"` ab:
 
-- in WAU 2.5.x und 2.6.x per `continue`: WAU macht mit der naechsten App weiter
+- in WAU per `continue`: WAU macht mit der naechsten App weiter. Das wirkt im
+  Original (2.5.x, 2.6+) und in diesem Fork: `continue` geht auch durch das
+  try/catch, das hier in `functions/Update-App.ps1` um den `-preinstall`-Aufruf liegt.
 - in `winget-install.ps1` (Intune) per `exit 1`: die Installation wird abgebrochen
+
+Bestandene Pruefung: `Complete-ModPreCheck` am Ende jedes `-preinstall`. Es setzt
+`$LASTEXITCODE` auf 0. Wichtig fuer diesen Fork: `Update-App.ps1` wertet nach dem
+Mod `$LASTEXITCODE` aus (101 = Programm laeuft, 450 = Neustart noetig, sonst Fehler).
+Ohne das Zuruecksetzen bliebe z. B. der Fehlercode eines vorher gescheiterten
+winget-Aufrufs stehen, und das Update wuerde faelschlich abgebrochen.
 
 `Skip-ModUpdate` nie innerhalb einer eigenen Schleife im Mod aufrufen.
 Ausgaben nur ueber `Write-ModLog`, nichts in die Pipeline schreiben.
@@ -46,4 +52,37 @@ Der GitHub-Download in `Winget-Upgrade.ps1` laedt nur diese Endungen:
 
 - `C:\ProgramData\Winget-AutoUpdate\logs\mods.log` - ausfuehrlich
 - `updates.log` - je Entscheidung eine Zeile: `-> MODSKIP <Id>: ...`, `-> MODWARN ...`, `-> MOD ...`
-- `C:\ProgramData\Winget-AutoUpdate\ModState\` - gemerkte Dienste/Programme und Aufschub-Beginn
+- `C:\ProgramData\Winget-AutoUpdate\ModState\` - gemerkte Dienste/Programme, Aufschub-Beginn,
+  Sicherung der `ultravnc.ini` (nur waehrend eines UltraVNC-Updates)
+
+## Sicherheit (Helfer ab 1.1.0)
+
+Die Mods laufen als SYSTEM. Unter `C:\ProgramData` duerfen normale Benutzer
+standardmaessig Dateien und Ordner anlegen, deshalb:
+
+- `ModState` ist nur fuer SYSTEM und Administratoren zugreifbar. Ein Ordner mit fremdem
+  Besitzer (z. B. von einem Benutzer vorab angelegt) wird beiseite gelegt
+  (`ModState.untrusted-*`, Meldung `MODWARN`), Dateien mit fremdem Besitzer werden ignoriert.
+- Tray-Programme (Greenshot, PDF24) werden nach dem Update **als der angemeldete Benutzer**
+  mit dessen normalen Rechten neu gestartet (einmalige geplante Aufgabe unter `\WAU\`,
+  danach geloescht), nur aus `Program Files`. Bis 1.0.x lief das ueber ServiceUI.exe:
+  damit liefen die Programme als SYSTEM auf dem Benutzer-Desktop.
+- Ein Aufschub mit Datum in der Zukunft wird ignoriert (kein Endlos-Aufschub).
+  Laesst sich der Aufschub nicht speichern, laeuft das Update.
+
+## UltraVNC
+
+`uvncbvba.UltraVNC-preinstall.ps1` sichert vor dem Update `ultravnc.ini` und merkt sich
+den Dienst `uvnc_service`. `-installed` spielt die ini zurueck, falls das Setup sie
+ersetzt hat, registriert den Dienst neu (`winvnc.exe -install`), falls er fehlt, und
+startet ihn wieder. Eine laufende VNC-Verbindung wird beim Update getrennt; soll das
+Update dann warten: `$SkipWhileConnected = $true` (hoechstens 1 Tag).
+
+Download-Fehler `0x80072EFF` (Verbindung zurueckgesetzt) liegt nicht am Mod, sondern
+am Weg zu uvnc.eu - mit `Test-UltraVNCDownload.ps1` (Live Response) eingrenzen.
+
+## Versionen des Helfers
+
+- 1.1.0 ModState abgesichert, Tray-Neustart als Benutzer statt ServiceUI/SYSTEM, Aufschub gehaertet
+- 1.0.1 `Complete-ModPreCheck` setzt `$LASTEXITCODE = 0` (Fork wertet den Exit-Code aus)
+- 1.0.0 erste Fassung
