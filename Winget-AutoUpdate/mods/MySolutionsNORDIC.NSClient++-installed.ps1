@@ -1,3 +1,14 @@
+# MySolutionsNORDIC.NSClient++-installed.ps1
+# Schreibt die Steiff-Standardkonfiguration nach nsclient.ini und startet den Dienst neu
+# (Konfiguration unveraendert). Neu: Startet den Dienst auch dann wieder, wenn keine
+# nsclient.ini gefunden wird - -preinstall stoppt ihn vor dem Update.
+
+#region Helfer laden (optional)
+$ModHelper = @((Join-Path $PSScriptRoot '_WAU-ModHelper.ps1'), (Join-Path $env:ProgramData 'Winget-AutoUpdate\mods\_WAU-ModHelper.ps1')) |
+    Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+if ($ModHelper) { . $ModHelper }
+#endregion
+
 # Globale Steuervariable
 $global:nsclientFound = $false
 
@@ -8,7 +19,7 @@ $dienstName = "nscp"
 $logVerzeichnis = "C:\ProgramData\Winget-AutoUpdate\logs"
 $logDatei = Join-Path $logVerzeichnis "nagiosconfig.log"
 
-# Standardpfade für NSClient++
+# Standardpfade fuer NSClient++
 $suchPfade = @(
     "C:\Program Files\NSClient++",
     "C:\Program Files (x86)\NSClient++"
@@ -71,7 +82,7 @@ function Log {
     }
 }
 
-# Funktion zur Prüfung, ob nsclient.ini existiert
+# Funktion zur Pruefung, ob nsclient.ini existiert
 function Check-NSClientIniExists {
     foreach ($pfad in $suchPfade) {
         $iniPfad = Join-Path $pfad "nsclient.ini"
@@ -131,12 +142,22 @@ if ($global:nsclientFound) {
                 Log "Fehler beim Neustart des Dienstes: $_"
             }
         } else {
-            Log "Dienst '$dienstName' wurde nicht gefunden. Kein Neustart möglich."
+            Log "Dienst '$dienstName' wurde nicht gefunden. Kein Neustart moeglich."
         }
     } else {
         Log "Konfigurationsschreiben fehlgeschlagen."
     }
-} else {
-    exit 0
 }
 
+# Dienst wieder starten, falls -preinstall ihn gestoppt hat (auch ohne neue Konfiguration)
+if (Get-Command -Name Restore-ModState -ErrorAction SilentlyContinue) { Restore-ModState }
+$dienst = Get-Service -Name $dienstName -ErrorAction SilentlyContinue
+if ($dienst -and $dienst.Status -ne 'Running') {
+    try {
+        Start-Service -Name $dienstName -ErrorAction Stop
+        Log "Dienst '$dienstName' gestartet."
+    } catch {
+        Log "Dienst '$dienstName' startet nicht: $_"
+    }
+}
+exit 0

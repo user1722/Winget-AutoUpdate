@@ -1,201 +1,52 @@
-﻿#Beginning of App Name string to Silently Uninstall (MSI/NSIS/INNO/EXE with defined silent uninstall in registry)
-#Multiple: "app1*","app2*", required wildcard (*) after; search is done with "-like"!
-$App = @("Dell Command*")
+# Dell.CommandUpdate-preinstall.ps1
+# Dell Command | Update
+# - Nie aktualisieren, waehrend DCU selbst arbeitet (z. B. BIOS-/Firmware-Update!)
+# - Klassisches 32-Bit-DCU -> Umstellung auf "Universal"; Klassik wird erst entfernt,
+#   wenn danach Universal installiert werden kann (sonst Klassik wiederherstellen).
+# Die alte Fassung deinstallierte bei JEDEM Update alle "Dell Command*"-Programme -
+# auch Dell Command | Configure - und installierte nur DCU Universal neu.
 
+# --- Einstellungen -----------------------------------------------------------------
+$BusyProcess    = @('DellCommandUpdate', 'dcu-cli')
+$UniversalRegex = '^Dell Command \| Update.*Universal'
+$DcuRegex       = '^Dell Command \| Update'
 
-$Proc = @("Dell Command*")
-
-#Install App from Winget Repo, multiple: "appID1","appID2". Example:
-#$AppID = @("Microsoft.PowerToys")
-$AppID = @("Dell.CommandUpdate.Universal")
-
-#Beginning of Process Name to Wait for to End - optional wildcard (*) after, without .exe, multiple: "proc1","proc2"
-$Wait = @("Dell Command*")
-
-function Wait-ModsProc ($Wait) {
-    foreach ($process in $Wait)
-    {
-        Get-Process $process -ErrorAction SilentlyContinue | Foreach-Object { $_.WaitForExit() }
-    }
-    Return
+#region Helfer laden (fehlt er, wird das Update sicherheitshalber ausgelassen)
+$ModHelper = @((Join-Path $PSScriptRoot '_WAU-ModHelper.ps1'), (Join-Path $env:ProgramData 'Winget-AutoUpdate\mods\_WAU-ModHelper.ps1')) |
+    Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+if (-not $ModHelper) {
+    Write-Host 'MOD: _WAU-ModHelper.ps1 fehlt - Update ausgelassen'
+    if (@(Get-PSCallStack | Where-Object { $_.Command -eq 'Update-App' }).Count -gt 0) { continue }
+    exit 1
 }
+. $ModHelper
+#endregion
 
+if (-not (Test-ModAdmin)) { Skip-ModUpdate 'kein Administratorkontext (Benutzerlauf von WAU)' }
+$busy = @(Get-ModProcess -Name $BusyProcess)
+if ($busy.Count -gt 0) { Skip-ModUpdate ('Dell Command | Update arbeitet gerade: {0}' -f (Format-ModProcess $busy)) }
+if (Test-ModPendingReboot) { Skip-ModUpdate 'Neustart ausstehend (evtl. BIOS-Update vorgemerkt)' }
+if (Test-ModMsiBusy) { Skip-ModUpdate 'eine andere Installation laeuft gerade (sonst Exit 1618)' }
 
+# Klassisch = DCU-Eintrag ohne "Universal" in der 32-Bit-Registry (Program Files (x86))
+$classic = @(Get-ModInstalledEntry -Regex $DcuRegex | Where-Object { $_.DisplayName -notmatch 'Universal' -and -not $_.Is64 })
+$universal = @(Get-ModInstalledEntry -Regex $UniversalRegex)
+$wgArgs = @('--exact', '--source', 'winget', '--silent', '--accept-source-agreements', '--accept-package-agreements', '--disable-interactivity')
 
-function Uninstall-ModsApp ($App) {
-    foreach ($app in $App)
-    {
-        $InstalledSoftware = Get-ChildItem "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall"
-        foreach ($obj in $InstalledSoftware){
-            if ($obj.GetValue('DisplayName') -like $App) {
-                $UninstallString = $obj.GetValue('UninstallString')
-                $CleanedUninstallString = $UninstallString.Trim([char]0x0022)
-                if ($UninstallString -like "MsiExec.exe*") {
-                    $ProductCode = Select-String "{.*}" -inputobject $UninstallString
-                    $ProductCode = $ProductCode.matches.groups[0].value
-                    #MSI x64 Installer
-                    $Exec = Start-Process "C:\Windows\System32\msiexec.exe" -ArgumentList "/x$ProductCode REBOOT=R /qn" -PassThru -Wait
-                    #Stop Hard Reboot (if bad MSI!)
-                    if ($Exec.ExitCode -eq 1641) {
-                        Start-Process "C:\Windows\System32\shutdown.exe" -ArgumentList "/a"
-                    }
-                }
-                else {
-                    $QuietUninstallString = $obj.GetValue('QuietUninstallString')
-                    if ($QuietUninstallString) {
-                        $QuietUninstallString = Select-String "(\x22.*\x22) +(.*)" -inputobject $QuietUninstallString
-                        $Command = $QuietUninstallString.matches.groups[1].value
-                        $Parameter = $QuietUninstallString.matches.groups[2].value
-                        #All EXE x64 Installers (already defined silent uninstall)
-                        Start-Process $Command -ArgumentList $Parameter -Wait
-                    }
-                    else {
-                        if ((Test-Path $CleanedUninstallString)) {
-                            $NullSoft = Select-String -Path $CleanedUninstallString -Pattern "Nullsoft"
-                        }
-                        if ($NullSoft) {
-                            #NSIS x64 Installer
-                            Start-Process $UninstallString -ArgumentList "/S" -Wait
-                        }
-                        else {
-                            if ((Test-Path $CleanedUninstallString)) {
-                                $Inno = Select-String -Path $CleanedUninstallString -Pattern "Inno Setup"
-                            }
-                            if ($Inno) {
-                                #Inno x64 Installer
-                                Start-Process $UninstallString -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-" -Wait
-                            }
-                            else {
-                                Write-Host "x64 Uninstaller unknown, trying the UninstallString from registry..."
-                                $NativeUninstallString = Select-String "(\x22.*\x22) +(.*)" -inputobject $UninstallString
-                                $Command = $NativeUninstallString.matches.groups[1].value
-                                $Parameter = $NativeUninstallString.matches.groups[2].value
-                                #All EXE x64 Installers (native defined uninstall)
-                                Start-Process $Command -ArgumentList $Parameter -Wait
-                            }
-                        }
-                    }
-                }
-                $x64 = $true
-                break
-            }
-        }
-        if (!$x64) {
-            $InstalledSoftware = Get-ChildItem "HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall"
-            foreach ($obj in $InstalledSoftware){
-                if ($obj.GetValue('DisplayName') -like $App) {
-                    $UninstallString = $obj.GetValue('UninstallString')
-                    $CleanedUninstallString = $UninstallString.Trim([char]0x0022)
-                    if ($UninstallString -like "MsiExec.exe*") {
-                        $ProductCode = Select-String "{.*}" -inputobject $UninstallString
-                        $ProductCode = $ProductCode.matches.groups[0].value
-                        #MSI x86 Installer
-                        $Exec = Start-Process "C:\Windows\System32\msiexec.exe" -ArgumentList "/x$ProductCode REBOOT=R /qn" -PassThru -Wait
-                        #Stop Hard Reboot (if bad MSI!)
-                        if ($Exec.ExitCode -eq 1641) {
-                            Start-Process "C:\Windows\System32\shutdown.exe" -ArgumentList "/a"
-                        }
-                    }
-                    else {
-                        $QuietUninstallString = $obj.GetValue('QuietUninstallString')
-                        if ($QuietUninstallString) {
-                            $QuietUninstallString = Select-String "(\x22.*\x22) +(.*)" -inputobject $QuietUninstallString
-                            $Command = $QuietUninstallString.matches.groups[1].value
-                            $Parameter = $QuietUninstallString.matches.groups[2].value
-                            #All EXE x86 Installers (already defined silent uninstall)
-                            Start-Process $Command -ArgumentList $Parameter -Wait
-                        }
-                        else {
-                            if ((Test-Path $CleanedUninstallString)) {
-                                $NullSoft = Select-String -Path $CleanedUninstallString -Pattern "Nullsoft"
-                            }
-                            if ($NullSoft) {
-                                #NSIS x86 Installer
-                                Start-Process $UninstallString -ArgumentList "/S" -Wait
-                            }
-                            else {
-                                if ((Test-Path $CleanedUninstallString)) {
-                                    $Inno = Select-String -Path $CleanedUninstallString -Pattern "Inno Setup"
-                                }
-                                if ($Inno) {
-                                    #Inno x86 Installer
-                                    Start-Process $UninstallString -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-" -Wait
-                                }
-                                else {
-                                    Write-Host "x86 Uninstaller unknown, trying the UninstallString from registry..."
-                                    $NativeUninstallString = Select-String "(\x22.*\x22) +(.*)" -inputobject $UninstallString
-                                    $Command = $NativeUninstallString.matches.groups[1].value
-                                    $Parameter = $NativeUninstallString.matches.groups[2].value
-                                    #All EXE x86 Installers (native defined uninstall)
-                                    Start-Process $Command -ArgumentList $Parameter -Wait
-                                }
-                            }
-                        }
-                    }
-                    break
-                }
-            }
+if ($classic.Count -gt 0) {
+    Write-ModLog ('Klassisches DCU gefunden ({0}) - Umstellung auf Universal' -f $classic[0].DisplayVersion) -Wau
+    foreach ($e in $classic) { $null = Uninstall-ModEntry -Entry $e }
+    if ($universal.Count -eq 0) {
+        $null = Invoke-ModWinget -Arguments (@('install', '--id', 'Dell.CommandUpdate.Universal') + $wgArgs)
+        $universal = @(Get-ModInstalledEntry -Regex $UniversalRegex)
+        if ($universal.Count -eq 0) {
+            Write-ModLog 'DCU Universal liess sich nicht installieren - klassisches DCU wird wiederhergestellt' 'WARN'
+            $null = Invoke-ModWinget -Arguments (@('install', '--id', 'Dell.CommandUpdate') + $wgArgs)
         }
     }
-    Return
-}
-
-
-
-
-# resolve winget_exe
-$winget_exe = Resolve-Path "C:\Program Files\WindowsApps\Microsoft.DesktopAppInstaller_*_x64__8wekyb3d8bbwe\winget.exe"
-if ($winget_exe.count -gt 1){
-        $winget_exe = $winget_exe[-1].Path
-}
-
-
-function Install-ModsApp ($AppID) {
-    foreach ($app in $AppID)
-    {
-        & $winget_exe install --id $app --accept-package-agreements --accept-source-agreements -h
+    if ($Script:ModAppId -eq 'Dell.CommandUpdate') {
+        # Sonst installiert WAU direkt danach wieder das klassische Paket
+        Skip-ModUpdate 'Umstellung auf DCU Universal erledigt - klassisches Paket wird nicht mehr aktualisiert'
     }
-    Return
 }
-
-function Stop-ModsProc ($Proc) {
-    foreach ($process in $Proc)
-    {
-        Stop-Process -Name $process -Force -ErrorAction SilentlyContinue | Out-Null
-    }
-    Return
-	}
-
-
-
-if ($Proc) {
-    Stop-ModsProc $Proc
-    }
-$APPuninstall = "false"	
-$APP32location = Join-Path -Path ${env:ProgramFiles} -ChildPath "Dell\CommandUpdate\dcu-cli.exe"
-
-if (Test-Path -Path $APP32location)
-{
-    $APPuninstall = "True"
-    Uninstall-ModsApp $App
-	if ($Wait) {
-    Wait-ModsProc $Wait
-}
-
-}
-
-
-if($Appuninstall -eq "True")
-{
-	Install-ModsApp $AppID
-	if ($Wait) {
-    Wait-ModsProc $Wait
-}
-
-}
-else
-{ 
-
-}
-
-
+Complete-ModPreCheck

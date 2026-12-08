@@ -1,23 +1,14 @@
-﻿$Proc = @("Greenshot")
+# Greenshot.Greenshot-install.ps1
+# Laeuft direkt nach winget upgrade/install: Das Setup startet Greenshot als SYSTEM in
+# Sitzung 0 (unsichtbar, ohne Benutzerprofil). Nur diese Instanz wird beendet;
+# -installed startet Greenshot danach richtig beim Benutzer.
 
-function Stop-ModsProc($Proc) {
-    foreach ($name in $Proc) {
-        # Prozesse beenden, die den Namen ähnlich enthalten
-        Get-Process | Where-Object { $_.Name -like "*$name*" } | ForEach-Object {
-            Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue
-        }
+#region Helfer laden
+$ModHelper = @((Join-Path $PSScriptRoot '_WAU-ModHelper.ps1'), (Join-Path $env:ProgramData 'Winget-AutoUpdate\mods\_WAU-ModHelper.ps1')) |
+    Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+if (-not $ModHelper) { Write-Host 'MOD: _WAU-ModHelper.ps1 fehlt'; return }
+. $ModHelper
+#endregion
 
-        # Dienste stoppen, deren Name oder DisplayName ähnlich ist
-        Get-Service | Where-Object {
-            $_.Name -like "*$name*" -or $_.DisplayName -like "*$name*"
-        } | ForEach-Object {
-            if ($_.Status -eq 'Running') {
-                Stop-Service -Name $_.Name -Force -ErrorAction SilentlyContinue
-            }
-        }
-    }
-}
-
-if ($Proc) {
-    Stop-ModsProc $Proc
-}
+$procs = @(Get-ModProcess -Name 'Greenshot' | Where-Object { $_.SessionId -eq 0 })
+if ($procs.Count -gt 0) { $null = Stop-ModProcess -Process $procs -TimeoutSec 20 }

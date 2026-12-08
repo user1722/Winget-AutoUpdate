@@ -1,79 +1,17 @@
-﻿function Remove-ModsFile ($DelFile) {
-    foreach ($file in $DelFile) {
-        if (Test-Path "$file") {
-            Remove-Item -Path $file -Force -Recurse -ErrorAction SilentlyContinue | Out-Null
-        }
-    }
-    Return
+# PuTTY.PuTTY-preuninstall.ps1 (winget-install.ps1 -Uninstall)
+# Kopierten Startmenue-Ordner entfernen. Die Deinstallation selbst erledigt winget.
+# (Die alte Fassung rief Uninstall-ModsApp auf - diese Funktion war im Mod nicht
+# definiert, der Aufruf lief ins Leere.)
+
+#region Helfer laden
+$ModHelper = @((Join-Path $PSScriptRoot '_WAU-ModHelper.ps1'), (Join-Path $env:ProgramData 'Winget-AutoUpdate\mods\_WAU-ModHelper.ps1')) |
+    Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+if (-not $ModHelper) { Write-Host 'MOD: _WAU-ModHelper.ps1 fehlt'; return }
+. $ModHelper
+#endregion
+
+$folder = Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\PuTTY (64-bit)'
+if (Test-Path -LiteralPath $folder) {
+    Remove-Item -LiteralPath $folder -Recurse -Force -ErrorAction SilentlyContinue
+    Write-ModLog ('Startmenue-Ordner entfernt: {0}' -f $folder)
 }
-
-<# ARRAYS/VARIABLES #>
-#Beginning of Process Name to Stop - optional wildcard (*) after, without .exe, multiple: "proc1","proc2"
-$Proc = @("")
-
-#Beginning of Process Name to Wait for to End - optional wildcard (*) after, without .exe, multiple: "proc1","proc2"
-$Wait = @("")
-
-#Beginning of App Name string to Silently Uninstall (MSI/NSIS/INNO/EXE with defined silent uninstall in registry)
-#Multiple: "app1*","app2*", required wildcard (*) after; search is done with "-like"!
-$App = @("PuTTY*")
-
-#Beginning of Desktop Link Name to Remove - optional wildcard (*) after, without .lnk, multiple: "lnk1","lnk2"
-$Lnk = @("")
-
-#Registry _value_ (DWord/String) to add in existing registry Key (Key created if not existing). Example:
-#$AddKey = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Winget-AutoUpdate"
-#$AddValue = "WAU_BypassListForUsers"
-#$AddTypeData = "1"
-#$AddType = "DWord"
-$AddKey = ""
-$AddValue = ""
-$AddTypeData = ""
-$AddType = ""
-
-#Registry _value_ to delete in existing registry Key.
-#Value can be omitted for deleting entire Key!. Example:
-#$DelKey = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Winget-AutoUpdate"
-#$DelValue = "WAU_BypassListForUsers"
-$DelKey = ""
-$DelValue = ""
-
-#Remove file/directory, multiple: "file1","file2"
-$DelFile = @("C:\ProgramData\Microsoft\Windows\Start Menu\Programs\PuTTY (64-bit)")
-
-#Copy file/directory to...
-$CopyFile = ""
-$CopyTo = ""
-
-<# FUNCTIONS #>
-#$PSScriptRoot\_Mods-Functions.ps1
-
-<# MAIN #>
-if ($Proc) {
-    Stop-ModsProc $Proc
-}
-if ($Wait) {
-    Wait-ModsProc $Wait
-}
-if ($App) {
-    Uninstall-ModsApp $App
-}
-if ($Lnk) {
-    Remove-ModsLnk $Lnk
-}
-if ($AddKey -and $AddValue -and $AddTypeData -and $AddType) {
-    Add-ModsReg $AddKey $AddValue $AddTypeData $AddType
-}
-if ($DelKey) {
-    Remove-ModsReg $DelKey $DelValue
-}
-if ($DelFile) {
-    Remove-ModsFile $DelFile
-}
-if ($CopyFile -and $CopyTo) {
-    Copy-ModsFile $CopyFile $CopyTo
-}
-
-<# EXTRAS #>
-
-

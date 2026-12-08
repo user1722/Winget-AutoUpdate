@@ -1,23 +1,14 @@
-﻿$Proc = @("Greenshot")
+# Greenshot.Greenshot-preuninstall.ps1 (winget-install.ps1 -Uninstall)
+# Greenshot beenden und die von -installed angelegte Verknuepfung entfernen.
 
-function Stop-ModsProc($Proc) {
-    foreach ($name in $Proc) {
-        # Prozesse beenden, die den Namen ähnlich enthalten
-        Get-Process | Where-Object { $_.Name -like "*$name*" } | ForEach-Object {
-            Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue
-        }
+#region Helfer laden
+$ModHelper = @((Join-Path $PSScriptRoot '_WAU-ModHelper.ps1'), (Join-Path $env:ProgramData 'Winget-AutoUpdate\mods\_WAU-ModHelper.ps1')) |
+    Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+if (-not $ModHelper) { Write-Host 'MOD: _WAU-ModHelper.ps1 fehlt'; return }
+. $ModHelper
+#endregion
 
-        # Dienste stoppen, deren Name oder DisplayName ähnlich ist
-        Get-Service | Where-Object {
-            $_.Name -like "*$name*" -or $_.DisplayName -like "*$name*"
-        } | ForEach-Object {
-            if ($_.Status -eq 'Running') {
-                Stop-Service -Name $_.Name -Force -ErrorAction SilentlyContinue
-            }
-        }
-    }
-}
-
-if ($Proc) {
-    Stop-ModsProc $Proc
-}
+$procs = @(Get-ModProcess -Name 'Greenshot')
+if ($procs.Count -gt 0) { $null = Stop-ModProcess -Process $procs -TimeoutSec 20 }
+$lnk = Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\Greenshot.lnk'
+if (Test-Path -LiteralPath $lnk) { Remove-Item -LiteralPath $lnk -Force -ErrorAction SilentlyContinue }

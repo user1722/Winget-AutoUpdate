@@ -1,216 +1,42 @@
-﻿# ==============================
-# Skript zur Verwaltung von PDF24
-# ==============================
-# Parameter zum Anpassen:
-# $App: Name der Anwendung für die Deinstallation (wildcard `*` verwenden)
-# $Proc: Name der Prozesse, die gestoppt werden sollen (wildcard `*` verwenden)
-# $AppID: Winget-ID der Anwendung zur Neuinstallation
-# $Wait: Prozesse, auf deren Beendigung gewartet werden soll (wildcard `*` verwenden)
-# $timeoutSeconds: Zeit in Sekunden, nach der das Warten auf das Beenden der Prozesse abbricht
+# geeksoftwareGmbH.PDF24Creator-preinstall.ps1
+# - PDF24-Prozesse beenden (Tray), vorher merken - -installed startet den Tray wieder
+# - Alt-Installationen (32-Bit bzw. unter ProgramData) einmalig entfernen und PDF24 neu
+#   installieren. Die alte Fassung deinstallierte PDF24 bei JEDEM Update komplett
+#   (auch die normale 64-Bit-Installation) - schlug die Neuinstallation fehl, fehlte der
+#   PDF24-Drucker.
 
-$App = @("PDF24*")
-$Proc = @("pdf24", "pdf24-Fax", "pdf24-Loader", "pdf24-Updater")
-$AppID = @("geeksoftwareGmbH.PDF24Creator")
-$Wait = @("pdf24", "pdf24-Fax", "pdf24-Loader", "pdf24-Updater")
-$timeoutSeconds = 600  # Timeout in Sekunden (Standard: 600 Sekunden = 10 Minuten)
+# --- Einstellungen -----------------------------------------------------------------
+$PdfProcess = @('pdf24', 'pdf24-*')
 
-# Funktion zum Warten auf das Beenden von Prozessen mit Timeout
-function Wait-ModsProc ($Wait, $timeoutSeconds) {
-    $startTime = Get-Date
-    foreach ($process in $Wait) {
-        while (Get-Process -Name $process -ErrorAction SilentlyContinue) {
-            Start-Sleep -Seconds 1
-            if ((Get-Date) -gt $startTime.AddSeconds($timeoutSeconds)) {
-                Write-Host "Timeout reached while waiting for process $process to exit."
-                return $false
-            }
-        }
+#region Helfer laden (fehlt er, wird das Update sicherheitshalber ausgelassen)
+$ModHelper = @((Join-Path $PSScriptRoot '_WAU-ModHelper.ps1'), (Join-Path $env:ProgramData 'Winget-AutoUpdate\mods\_WAU-ModHelper.ps1')) |
+    Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+if (-not $ModHelper) {
+    Write-Host 'MOD: _WAU-ModHelper.ps1 fehlt - Update ausgelassen'
+    if (@(Get-PSCallStack | Where-Object { $_.Command -eq 'Update-App' }).Count -gt 0) { continue }
+    exit 1
+}
+. $ModHelper
+#endregion
+
+if (-not (Test-ModAdmin)) { Skip-ModUpdate 'kein Administratorkontext (Benutzerlauf von WAU)' }
+if (Test-ModPendingReboot) { Skip-ModUpdate 'Neustart ausstehend - Update wuerde nur halb installiert' }
+if (Test-ModMsiBusy) { Skip-ModUpdate 'eine andere Installation laeuft gerade (sonst Exit 1618)' }
+
+Save-ModState -ProcessName 'pdf24'
+$procs = @(Get-ModProcess -Name $PdfProcess)
+if ($procs.Count -gt 0) { $null = Stop-ModProcess -Process $procs -TimeoutSec 30 }
+
+$legacy = @(Get-ModInstalledEntry -DisplayName 'PDF24*' | Where-Object {
+        (-not $_.Is64) -or ($_.InstallLocation -and $_.InstallLocation -like ($env:ProgramData + '*'))
+    })
+if ($legacy.Count -gt 0) {
+    Write-ModLog ('Alt-Installation gefunden ({0}) - Neuinstallation' -f (($legacy | ForEach-Object { $_.InstallLocation }) -join ', ')) -Wau
+    foreach ($e in $legacy) { $null = Uninstall-ModEntry -Entry $e }
+    $null = Invoke-ModWinget -Arguments @('install', '--id', 'geeksoftwareGmbH.PDF24Creator', '--exact', '--source', 'winget',
+        '--silent', '--accept-source-agreements', '--accept-package-agreements', '--disable-interactivity')
+    if (@(Get-ModInstalledEntry -DisplayName 'PDF24*').Count -eq 0) {
+        Write-ModLog 'PDF24 nach der Neuinstallation nicht gefunden - WAU versucht die Installation gleich erneut' 'WARN'
     }
-    return $true
 }
-
-# Funktion zur Deinstallation der Anwendung
-function Uninstall-ModsApp ($App) {
-    foreach ($app in $App)
-    {
-        $InstalledSoftware = Get-ChildItem "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall"
-        foreach ($obj in $InstalledSoftware){
-            if ($obj.GetValue('DisplayName') -like $App) {
-                $UninstallString = $obj.GetValue('UninstallString')
-                $CleanedUninstallString = $UninstallString.Trim([char]0x0022)
-                if ($UninstallString -like "MsiExec.exe*") {
-                    $ProductCode = Select-String "{.*}" -inputobject $UninstallString
-                    $ProductCode = $ProductCode.matches.groups[0].value
-                    #MSI x64 Installer
-                    $Exec = Start-Process "C:\Windows\System32\msiexec.exe" -ArgumentList "/x$ProductCode REBOOT=R /qn" -PassThru -Wait
-                    #Stop Hard Reboot (if bad MSI!)
-                    if ($Exec.ExitCode -eq 1641) {
-                        Start-Process "C:\Windows\System32\shutdown.exe" -ArgumentList "/a"
-                    }
-                }
-                else {
-                    $QuietUninstallString = $obj.GetValue('QuietUninstallString')
-                    if ($QuietUninstallString) {
-                        $QuietUninstallString = Select-String "(\x22.*\x22) +(.*)" -inputobject $QuietUninstallString
-                        $Command = $QuietUninstallString.matches.groups[1].value
-                        $Parameter = $QuietUninstallString.matches.groups[2].value
-                        #All EXE x64 Installers (already defined silent uninstall)
-                        Start-Process $Command -ArgumentList $Parameter -Wait
-                    }
-                    else {
-                        if ((Test-Path $CleanedUninstallString)) {
-                            $NullSoft = Select-String -Path $CleanedUninstallString -Pattern "Nullsoft"
-                        }
-                        if ($NullSoft) {
-                            #NSIS x64 Installer
-                            Start-Process $UninstallString -ArgumentList "/S" -Wait
-                        }
-                        else {
-                            if ((Test-Path $CleanedUninstallString)) {
-                                $Inno = Select-String -Path $CleanedUninstallString -Pattern "Inno Setup"
-                            }
-                            if ($Inno) {
-                                #Inno x64 Installer
-                                Start-Process $UninstallString -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-" -Wait
-                            }
-                            else {
-                                Write-Host "x64 Uninstaller unknown, trying the UninstallString from registry..."
-                                $NativeUninstallString = Select-String "(\x22.*\x22) +(.*)" -inputobject $UninstallString
-                                $Command = $NativeUninstallString.matches.groups[1].value
-                                $Parameter = $NativeUninstallString.matches.groups[2].value
-                                #All EXE x64 Installers (native defined uninstall)
-                                Start-Process $Command -ArgumentList $Parameter -Wait
-                            }
-                        }
-                    }
-                }
-                $x64 = $true
-                break
-            }
-        }
-        if (!$x64) {
-            $InstalledSoftware = Get-ChildItem "HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall"
-            foreach ($obj in $InstalledSoftware){
-                if ($obj.GetValue('DisplayName') -like $App) {
-                    $UninstallString = $obj.GetValue('UninstallString')
-                    $CleanedUninstallString = $UninstallString.Trim([char]0x0022)
-                    if ($UninstallString -like "MsiExec.exe*") {
-                        $ProductCode = Select-String "{.*}" -inputobject $UninstallString
-                        $ProductCode = $ProductCode.matches.groups[0].value
-                        #MSI x86 Installer
-                        $Exec = Start-Process "C:\Windows\System32\msiexec.exe" -ArgumentList "/x$ProductCode REBOOT=R /qn" -PassThru -Wait
-                        #Stop Hard Reboot (if bad MSI!)
-                        if ($Exec.ExitCode -eq 1641) {
-                            Start-Process "C:\Windows\System32\shutdown.exe" -ArgumentList "/a"
-                        }
-                    }
-                    else {
-                        $QuietUninstallString = $obj.GetValue('QuietUninstallString')
-                        if ($QuietUninstallString) {
-                            $QuietUninstallString = Select-String "(\x22.*\x22) +(.*)" -inputobject $QuietUninstallString
-                            $Command = $QuietUninstallString.matches.groups[1].value
-                            $Parameter = $QuietUninstallString.matches.groups[2].value
-                            #All EXE x86 Installers (already defined silent uninstall)
-                            Start-Process $Command -ArgumentList $Parameter -Wait
-                        }
-                        else {
-                            if ((Test-Path $CleanedUninstallString)) {
-                                $NullSoft = Select-String -Path $CleanedUninstallString -Pattern "Nullsoft"
-                            }
-                            if ($NullSoft) {
-                                #NSIS x86 Installer
-                                Start-Process $UninstallString -ArgumentList "/S" -Wait
-                            }
-                            else {
-                                if ((Test-Path $CleanedUninstallString)) {
-                                    $Inno = Select-String -Path $CleanedUninstallString -Pattern "Inno Setup"
-                                }
-                                if ($Inno) {
-                                    #Inno x86 Installer
-                                    Start-Process $UninstallString -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-" -Wait
-                                }
-                                else {
-                                    Write-Host "x86 Uninstaller unknown, trying the UninstallString from registry..."
-                                    $NativeUninstallString = Select-String "(\x22.*\x22) +(.*)" -inputobject $UninstallString
-                                    $Command = $NativeUninstallString.matches.groups[1].value
-                                    $Parameter = $NativeUninstallString.matches.groups[2].value
-                                    #All EXE x86 Installers (native defined uninstall)
-                                    Start-Process $Command -ArgumentList $Parameter -Wait
-                                }
-                            }
-                        }
-                    }
-                    break
-                }
-            }
-        }
-    }
-    Return
-}
-
-
-
-
-# resolve winget_exe
-$winget_exe = Resolve-Path "C:\Program Files\WindowsApps\Microsoft.DesktopAppInstaller_*_x64__8wekyb3d8bbwe\winget.exe"
-if ($winget_exe.count -gt 1){
-        $winget_exe = $winget_exe[-1].Path
-}
-
-
-function Install-ModsApp ($AppID) {
-    foreach ($app in $AppID)
-    {
-        & $winget_exe install --id $app --accept-package-agreements --accept-source-agreements -h
-    }
-    Return
-}
-
-function Stop-ModsProc ($Proc) {
-    foreach ($process in $Proc)
-    {
-        Stop-Process -Name $process -Force -ErrorAction SilentlyContinue | Out-Null
-    }
-    Return
-	}
-
-
-# Hauptlogik
-
-if ($Proc) {
-    Stop-ModsProc $Proc
-    }
-$APPuninstall = "false"	
-$APP32location = Join-Path -Path ${env:ProgramFiles} -ChildPath PDF24\pdf24.exe
-$APP32location2 = Join-Path -Path ${env:Programdata} -ChildPath PDF24\pdf24.exe
-$APP32location3 = Join-Path -Path ${env:ProgramFiles(x86)} -ChildPath PDF24\pdf24.exe
-if ((Test-Path -Path $APP32location) -or (Test-Path -Path $APP32location2) -or (Test-Path -Path $APP32location3))
-{
-    $APPuninstall = "True"
-    Uninstall-ModsApp $App
-    if ($Wait) {
-        Wait-ModsProc $Wait $timeoutSeconds
-    }
-
-}
-if (Test-Path -Path $APP32location3)
-{
-$APP32locationuninstall = Join-Path -Path ${env:ProgramFiles(x86)} -ChildPath PDF24\unins001.exe
- Start-Process $APP32locationuninstall -ArgumentList "/S" -Wait
-}
-
-
-if($Appuninstall -eq "True")
-{
-	Install-ModsApp $AppID
-    if ($Wait) {
-        Wait-ModsProc $Wait $timeoutSeconds
-    }
-
-}
-else
-{ 
-
-}
-
-
+Complete-ModPreCheck

@@ -1,110 +1,20 @@
-# ==============================
-# Skript zur Verwaltung von Logitech G HUB
-# ==============================
-# Parameter zum Anpassen:
-# $App: Name der Anwendung für die Deinstallation (wildcard `*` verwenden)
-# $Proc: Name der Prozesse, die gestoppt werden sollen (wildcard `*` verwenden)
-# $AppID: Winget-ID der Anwendung zur Neuinstallation
-# $Wait: Prozesse, auf deren Beendigung gewartet werden soll (wildcard `*` verwenden)
-# $timeoutSeconds: Zeit in Sekunden, nach der das Warten auf das Beenden der Prozesse abbricht
+# Logitech.GHUB-preinstall.ps1
+# G HUB-Updater und Tray vor dem Update beenden (mit Zeitlimit).
+# Die alte Fassung startete zusaetzlich den Uninstaller ohne Stillschalter: der wartete
+# in Sitzung 0 unsichtbar auf eine Eingabe und konnte WAU dauerhaft blockieren.
+# Empfehlung: G HUB aktualisiert sich selbst - Logitech.GHUB aus der Whitelist nehmen.
 
-$App = @("Logitech G HUB")
-$Proc = @("lghub_updater", "lghub_system_tray")
-$AppID = @("Logitech.GHUB")
-$Wait = @("lghub_updater", "lghub_system_tray")
-$timeoutSeconds = 600  # Timeout in Sekunden (Standard: 600 Sekunden = 10 Minuten)
-
-# Funktion zum Warten auf das Beenden von Prozessen mit Timeout
-function Wait-ModsProc ($Wait, $timeoutSeconds) {
-    $startTime = Get-Date
-    foreach ($process in $Wait) {
-        while (Get-Process -Name $process -ErrorAction SilentlyContinue) {
-            Start-Sleep -Seconds 1
-            if ((Get-Date) -gt $startTime.AddSeconds($timeoutSeconds)) {
-                Write-Host "Timeout reached while waiting for process $process to exit."
-                return $false
-            }
-        }
-    }
-    return $true
+#region Helfer laden (fehlt er, wird das Update sicherheitshalber ausgelassen)
+$ModHelper = @((Join-Path $PSScriptRoot '_WAU-ModHelper.ps1'), (Join-Path $env:ProgramData 'Winget-AutoUpdate\mods\_WAU-ModHelper.ps1')) |
+    Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+if (-not $ModHelper) {
+    Write-Host 'MOD: _WAU-ModHelper.ps1 fehlt - Update ausgelassen'
+    if (@(Get-PSCallStack | Where-Object { $_.Command -eq 'Update-App' }).Count -gt 0) { continue }
+    exit 1
 }
+. $ModHelper
+#endregion
 
-# Funktion zur Deinstallation der Anwendung
-function Uninstall-ModsApp ($App) {
-    foreach ($app in $App)
-    {
-        $InstalledSoftware = Get-ChildItem "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall"
-        foreach ($obj in $InstalledSoftware) {
-            if ($obj.GetValue('DisplayName') -like $App) {
-                $UninstallString = $obj.GetValue('UninstallString')
-                
-                # Überprüfe, ob der UninstallString leer oder ungültig ist
-                if (![string]::IsNullOrEmpty($UninstallString)) {
-                    $CleanedUninstallString = $UninstallString.Trim('"')
-                    
-                    # Versuche, den UninstallString auszuführen, falls er gültig ist
-                    if ($CleanedUninstallString -like "MsiExec.exe*") {
-                        $ProductCode = Select-String "{.*}" -inputobject $UninstallString
-                        $ProductCode = $ProductCode.matches.groups[0].value
-                        # MSI x64 Installer
-                        $Exec = Start-Process "C:\Windows\System32\msiexec.exe" -ArgumentList "/x$ProductCode REBOOT=R /qn" -PassThru -Wait
-                        # Stop Hard Reboot (if bad MSI!)
-                        if ($Exec.ExitCode -eq 1641) {
-                            Start-Process "C:\Windows\System32\shutdown.exe" -ArgumentList "/a"
-                        }
-                    } else {
-                        # Falls der UninstallString eine EXE oder ein anderes Skript ist
-                        try {
-                            Start-Process -FilePath $CleanedUninstallString -Wait
-                        } catch {
-                            Write-Host "Failed to execute uninstall string: $CleanedUninstallString"
-                        }
-                    }
-                }
-            }
-        }
-    }
-    Return
-}
-
-# Funktion zur Installation der Anwendung
-function Install-ModsApp ($AppID) {
-    foreach ($app in $AppID) {
-        & winget install --id $app --accept-package-agreements --accept-source-agreements -h
-    }
-    Return
-}
-
-# Funktion zum Stoppen von Prozessen
-function Stop-ModsProc ($Proc) {
-    foreach ($process in $Proc) {
-        Stop-Process -Name $process -Force -ErrorAction SilentlyContinue | Out-Null
-    }
-    Return
-}
-
-# Hauptlogik
-
-if ($Proc) {
-    Stop-ModsProc $Proc
-}
-
-$APPuninstall = "false"
-$APP32location = "C:\Program Files\LGHUB\system_tray\lghub_system_tray.exe"
-
-if (Test-Path -Path $APP32location) {
-    $APPuninstall = "True"
-    Uninstall-ModsApp $App
-    if ($Wait) {
-        Wait-ModsProc $Wait $timeoutSeconds
-    }
-}
-
-if ($APPuninstall -eq "True") {
-    Install-ModsApp $AppID
-    if ($Wait) {
-        Wait-ModsProc $Wait $timeoutSeconds
-    }
-} else {
-    Write-Host "Keine Deinstallation erforderlich, da die Anwendung nicht gefunden wurde."
-}
+$procs = @(Get-ModProcess -Name 'lghub_updater', 'lghub_system_tray')
+if ($procs.Count -gt 0) { $null = Stop-ModProcess -Process $procs -TimeoutSec 20 }
+Complete-ModPreCheck

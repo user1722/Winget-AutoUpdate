@@ -1,82 +1,36 @@
-# Greenshot-Pfad ermitteln
-$greenshotPath = "$env:ProgramFiles\Greenshot\Greenshot.exe"
-if (-not (Test-Path $greenshotPath)) {
-    $greenshotPath = "${env:ProgramFiles(x86)}\Greenshot\Greenshot.exe"
-}
+# Greenshot.Greenshot-installed.ps1
+# - Startmenue-Verknuepfung fuer alle Benutzer anlegen (das Setup als SYSTEM legt sie
+#   sonst nur im Systemprofil an). Bisher: pro Benutzer unter C:\Users\<Name> - das passte
+#   nicht bei Entra-ID-Profilen mit anderem Ordnernamen.
+# - Greenshot wieder starten, wenn es vor dem Update lief.
 
-# Nur fortfahren, wenn Greenshot.exe gefunden wurde
-if (Test-Path $greenshotPath) {
+#region Helfer laden
+$ModHelper = @((Join-Path $PSScriptRoot '_WAU-ModHelper.ps1'), (Join-Path $env:ProgramData 'Winget-AutoUpdate\mods\_WAU-ModHelper.ps1')) |
+    Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+if (-not $ModHelper) { Write-Host 'MOD: _WAU-ModHelper.ps1 fehlt'; return }
+. $ModHelper
+#endregion
 
-    # WScriptShell-Objekt für Shortcuts
-    $WScriptShell = New-Object -ComObject WScript.Shell
-
-    # Angemeldeten Benutzer ermitteln
-    $loggedInUser = (Get-WmiObject -Class Win32_ComputerSystem).UserName
-    if (-not $loggedInUser) {
-        Write-Output "Kein Benutzer angemeldet. Abbruch."
-        return
-    }
-
-    # Benutzername extrahieren (Domain\Benutzername → Benutzername)
-    $username = ($loggedInUser -split '\\')[-1]
-    $userProfile = Join-Path -Path "C:\Users" -ChildPath $username
-
-    # Pfade manuell zusammensetzen
-    #$startupFolder = Join-Path -Path $userProfile -ChildPath "AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup"
-    $programsFolder = Join-Path -Path $userProfile -ChildPath "AppData\Roaming\Microsoft\Windows\Start Menu\Programs"
-
-    # Debug-Ausgaben
-    Write-Output "Benutzer: $loggedInUser"
-    Write-Output "Benutzerprofil: $userProfile"
-    Write-Output "Startup-Verzeichnis: $startupFolder"
-    Write-Output "Startmenü-Verzeichnis: $programsFolder"
-
-    <# 1. Autostart-Link (Benutzer)
-    $autostartPath = Join-Path -Path $startupFolder -ChildPath "Greenshot.lnk"
-    if (-not (Test-Path $autostartPath)) {
+$exe = @((Join-Path $env:ProgramFiles 'Greenshot\Greenshot.exe'), (Join-Path ${env:ProgramFiles(x86)} 'Greenshot\Greenshot.exe')) |
+    Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1
+if ($exe) {
+    $lnk = Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\Greenshot.lnk'
+    $existing = @(Get-ChildItem -Path (Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs') -Filter 'Greenshot*.lnk' -Recurse -ErrorAction SilentlyContinue)
+    if ($existing.Count -eq 0) {
         try {
-            $shortcut = $WScriptShell.CreateShortcut($autostartPath)
-            $shortcut.TargetPath = $greenshotPath
-            $shortcut.WorkingDirectory = Split-Path $greenshotPath
-            $shortcut.IconLocation = $greenshotPath
-            $shortcut.Save()
-            Write-Output "Autostart-Verknüpfung erstellt: $autostartPath"
-        } catch {
-            Write-Output "Fehler beim Erstellen der Autostart-Verknüpfung: $_"
+            $shell = New-Object -ComObject WScript.Shell
+            $s = $shell.CreateShortcut($lnk)
+            $s.TargetPath = $exe
+            $s.WorkingDirectory = Split-Path -Path $exe -Parent
+            $s.IconLocation = $exe
+            $s.Save()
+            Write-ModLog ('Startmenue-Verknuepfung angelegt: {0}' -f $lnk)
         }
+        catch { Write-ModLog ('Verknuepfung nicht angelegt: {0}' -f $_.Exception.Message) 'WARN' }
     }
-	#>
-    # 2. Startmenü-Link (Benutzer)
-    $startmenuPath = Join-Path -Path $programsFolder -ChildPath "Greenshot.lnk"
-    if (-not (Test-Path $startmenuPath)) {
-        try {
-            $shortcut = $WScriptShell.CreateShortcut($startmenuPath)
-            $shortcut.TargetPath = $greenshotPath
-            $shortcut.WorkingDirectory = Split-Path $greenshotPath
-            $shortcut.IconLocation = $greenshotPath
-            $shortcut.Save()
-            Write-Output "Startmenü-Verknüpfung erstellt: $startmenuPath"
-        } catch {
-            Write-Output "Fehler beim Erstellen der Startmenü-Verknüpfung: $_"
-        }
-    }
-
-
- # 3. Im User Context starten
-		$serviceUIPath = "C:\ProgramData\Winget-AutoUpdate\ServiceUI.exe"
-
-		if (Test-Path $serviceUIPath) {
-			try {
-				Start-Process -FilePath $serviceUIPath -ArgumentList "-process:explorer.exe `"$greenshotPath`"" -NoNewWindow
-				Write-Output "Greenshot mit ServiceUI im Benutzerkontext gestartet."
-			} catch {
-				Write-Output "Fehler beim Start mit ServiceUI: $_"
-			}
-		} else {
-			Write-Output "ServiceUI.exe nicht gefunden unter: $serviceUIPath"
-		}
-	
 }
 else {
-    Write-Output "Greenshot wurde nicht gefunden."
+    Write-ModLog 'Greenshot.exe nicht gefunden' 'WARN'
 }
+Restore-ModState
+Clear-ModDefer
