@@ -72,6 +72,7 @@ else {
 . "$realPath\functions\Write-ToLog.ps1"
 . "$realPath\functions\Confirm-Installation.ps1"
 . "$realPath\functions\Compare-SemVer.ps1"
+. "$realPath\functions\New-WAUSecureTempDir.ps1"
 
 #Check if App exists in Winget Repository
 function Confirm-Exist ($AppID) {
@@ -369,7 +370,7 @@ if ("$env:PROCESSOR_ARCHITEW6432" -ne "ARM64") {
 }
 
 #Config console output encoding
-$null = cmd /c '' #Tip for ISE
+$null = & "$env:WINDIR\System32\cmd.exe" /c '' #Tip for ISE (Sturcz: voller Pfad)
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $Script:ProgressPreference = 'SilentlyContinue'
 

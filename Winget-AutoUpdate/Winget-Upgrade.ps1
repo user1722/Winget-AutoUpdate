@@ -12,7 +12,8 @@ Get-ChildItem -Path "$($Script:WorkingDir)\functions" -File -Filter "*.ps1" -Dep
 <# MAIN #>
 
 # Config console output encoding
-$null = cmd /c '';
+# Sturcz Sicherheit: cmd mit vollem Pfad (Haertung aus dem Original 2.7)
+$null = & "$env:WINDIR\System32\cmd.exe" /c '';
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8;
 $Script:ProgressPreference = [System.Management.Automation.ActionPreference]::SilentlyContinue;
 
@@ -63,74 +64,15 @@ if ($true -eq $IsSystem) {
         Write-ToLog "New log file created";
     }
 
-    # paths
-    [string]$IntuneLogsDir = "${env:ProgramData}\Microsoft\IntuneManagementExtension\Logs";
-    [string]$fp0 = [System.IO.Path]::Combine($IntuneLogsDir, 'WAU-updates.log');
-    [string]$fp1 = [System.IO.Path]::Combine($Script:WorkingDir, 'logs', 'install.log');
-    [string]$fp2 = [System.IO.Path]::Combine($IntuneLogsDir, 'WAU-install.log');
-
-    # Check if Intune Management Extension Logs folder exists
-    if (Test-Path -Path $IntuneLogsDir -PathType Container -ErrorAction SilentlyContinue) {
-
-        # Check if symlink WAU-updates.log exists, make symlink (doesn't work under ServiceUI)
-        if (!(Test-Path -Path $fp0 -ErrorAction SilentlyContinue)) {
-            New-Item -Path $fp0 -ItemType SymbolicLink -Value $LogFile -Force -ErrorAction SilentlyContinue | Out-Null;
-            Write-ToLog "SymLink for 'update' log file created in in $($IntuneLogsDir) folder";
-        }
-
-        # Check if install.log and symlink WAU-install.log exists, make symlink (doesn't work under ServiceUI)
-        if ( (Test-Path -Path $fp1 -ErrorAction SilentlyContinue) -and !(Test-Path -Path $fp2 -ErrorAction SilentlyContinue) ) {
-            New-Item -Path $fp2 -ItemType SymbolicLink -Value $fp1 -Force -Confirm:$False -ErrorAction SilentlyContinue | Out-Null;
-            Write-ToLog "SymLink for 'install' log file created in $($IntuneLogsDir) folder"
-        }
-        # Check if user install.log and symlink WAU-install-username.log exists, make symlink (doesn't work under ServiceUI)
-        # Get all user directories from C:\Users (excluding default/system profiles)
-        $UserDirs = Get-ChildItem -Path "C:\Users" -Directory | Where-Object {
-            ($_ -notmatch "Default") -and ($_ -notmatch "Public") -and ($_ -notmatch "All Users") -and ($_ -notmatch "Default User")
-        }
-        foreach ($UserDir in $UserDirs) {
-            # Define user-specific log path and log file
-            $UserLogPath = "$($UserDir.FullName)\AppData\Roaming\Winget-AutoUpdate\Logs"
-            $UserLogFile = "$UserLogPath\install_$($UserDir.Name).log"
-
-            # Check if the user's log file exists
-            if (Test-Path -Path $UserLogFile -ErrorAction SilentlyContinue) {
-                # Define the Symlink target
-                $UserLogLink = "${env:ProgramData}\Microsoft\IntuneManagementExtension\Logs\WAU-user_$($UserDir.Name).log"
-
-                # Create Symlink if it doesn't already exist
-                if (!(Test-Path -Path $UserLogLink -ErrorAction SilentlyContinue)) {
-                    New-Item -Path $UserLogLink -ItemType SymbolicLink -Value $UserLogFile -Force -ErrorAction SilentlyContinue | Out-Null
-                    Write-ToLog "Created Symlink for user log: $UserLogLink -> $UserLogFile"
-                }
-            }
-        }
-    }
-
-    #Check if running with session ID 0
+    # Sturcz Sicherheit:
+    # - keine Symlinks mehr in den Intune-Logordner (zeigten u. a. auf Dateien in Benutzerprofilen;
+    #   im Original seit 2.8 entfernt)
+    # - kein Neustart ueber ServiceUI.exe: damit liefen WAU, alle Installer und Mods als SYSTEM auf
+    #   dem Desktop des angemeldeten Benutzers. Zudem startete conhost 'powershell.exe' ohne Pfad
+    #   mit dem WAU-Ordner als Arbeitsverzeichnis, und ServiceUI.exe laedt DLLs aus dem WAU-Ordner.
+    #   WAU laeuft jetzt immer unsichtbar in Sitzung 0.
     if ($SessionID -eq 0) {
-        #Check if ServiceUI exists
-        [string]$fp3 = [System.IO.Path]::Combine($Script:WorkingDir, 'ServiceUI.exe');
-        [bool]$ServiceUI = Test-Path $fp3 -PathType Leaf;
-        if ($true -eq $ServiceUI) {
-            #Check if any connected user
-            $explorerprocesses = @(Get-CimInstance -Query "SELECT * FROM Win32_Process WHERE Name='explorer.exe'" -ErrorAction SilentlyContinue);
-            if ($explorerprocesses.Count -gt 0) {
-                Write-ToLog "Rerun WAU in system context with ServiceUI";
-                Start-Process `
-                    -FilePath $fp3 `
-                    -ArgumentList "-process:explorer.exe $env:windir\System32\conhost.exe --headless powershell.exe -NoProfile -ExecutionPolicy Bypass -File winget-upgrade.ps1" `
-                    -WorkingDirectory $WorkingDir;
-                Wait-Process "ServiceUI" -ErrorAction SilentlyContinue;
-                Exit 0;
-            }
-            else {
-                Write-ToLog -LogMsg "CHECK FOR APP UPDATES (System context)" -IsHeader
-            }
-        }
-        else {
-            Write-ToLog -LogMsg "CHECK FOR APP UPDATES (System context - No ServiceUI)" -IsHeader
-        }
+        Write-ToLog -LogMsg "CHECK FOR APP UPDATES (System context)" -IsHeader
     }
     else {
         Write-ToLog -LogMsg "CHECK FOR APP UPDATES (System context - Connected user)" -IsHeader
@@ -312,88 +254,20 @@ if (Test-Network) {
             if ($WAUConfig.WAU_ModsPath) {
                 $ModsPathClean = $($WAUConfig.WAU_ModsPath.TrimEnd(" ", "\", "/"))
                 Write-ToLog "WAU uses External Mods from: $ModsPathClean"
-                if ($WAUConfig.WAU_AzureBlobSASURL) {
+                if ($ModsPathClean -like "*github.com*") {
+                    # Sturcz: GitHub-Ordner ueber die API mit Pruefsumme. Test-ModsPath wird hier NICHT
+                    # mehr aufgerufen: es kann die GitHub-Seite nicht lesen und loescht dann lokale Mods.
+                    $GitHubSync = Sync-WAUGitHubMods -ModsUrl $ModsPathClean -WAUPath $WAUConfig.InstallLocation.TrimEnd(" ", "\")
+                    $NewMods = $GitHubSync.Downloaded
+                    $DeletedMods = $GitHubSync.Deleted
+                    $Script:ReachNoPath = -not $GitHubSync.Ok
+                }
+                elseif ($WAUConfig.WAU_AzureBlobSASURL) {
                     $NewMods, $DeletedMods = Test-ModsPath $ModsPathClean $WAUConfig.InstallLocation.TrimEnd(" ", "\") $WAUConfig.WAU_AzureBlobSASURL.TrimEnd(" ")
                 }
                 else {
                     $NewMods, $DeletedMods = Test-ModsPath $ModsPathClean $WAUConfig.InstallLocation.TrimEnd(" ", "\")
                 }
-				
-				
-#Sturcz Anfang — GitHub API statt HTML-Parsing
-				if ($WAUConfig.WAU_ModsPath -like "*github.com*") {
-					Write-ToLog "Using GitHub API for Mods download"
- 
-					# Aus der konfigurierten URL die API-URL ableiten
-					# Eingabe:  https://github.com/user1722/Winget-AutoUpdate/tree/main/Winget-AutoUpdate/mods
-					# Ausgabe:  https://api.github.com/repos/user1722/Winget-AutoUpdate/contents/Winget-AutoUpdate/mods?ref=main
-					$ModsPathClean = $WAUConfig.WAU_ModsPath.TrimEnd(" ", "\", "/")
- 
-					if ($ModsPathClean -match "github\.com/([^/]+)/([^/]+)/tree/([^/]+)/(.+)") {
-						$ApiUrl = "https://api.github.com/repos/$($Matches[1])/$($Matches[2])/contents/$($Matches[4])?ref=$($Matches[3])"
-					}
-					else {
-						Write-ToLog "Could not parse GitHub URL into API URL: $ModsPathClean" "Red"
-						$Script:ReachNoPath = $True
-						$ApiUrl = $null
-					}
- 
-					if ($ApiUrl) {
-						try {
-							Write-ToLog "Querying GitHub API: $ApiUrl"
-							$ApiResponse = Invoke-RestMethod -Uri $ApiUrl -UseBasicParsing -Headers @{ "User-Agent" = "WAU-Updater" }
- 
-							# Erlaubte Muster:
-							# 1. Normale Mods:  AppID-hook.ps1 / AppID-hook.txt
-							# 2. WAU-Globalhooks: _WAU-mods.ps1, _WAU-mods-postsys.ps1, etc.
-							$AllowedPattern = "^(?:_WAU-[a-zA-Z0-9_-]+\.ps1|[a-zA-Z0-9._+\-]+-(?:install|preinstall|installed|override|preuninstall|uninstall|uninstalled|upgrade)\.(?:ps1|txt))$"
- 
-							$file_data = $ApiResponse | Where-Object {
-								$_.type -eq "file" -and $_.name -match $AllowedPattern
-							}
- 
-							$FailedLinks = @()
-							Write-ToLog "Mods to download: $($file_data.Count)"
- 
-							foreach ($file in $file_data) {
-								Write-ToLog "Downloading: $($file.name)"
-								$DestPath = "$($WAUConfig.InstallLocation.TrimEnd(' ', '\'))\mods\$($file.name)"
-								try {
-									Invoke-WebRequest -Uri $file.download_url -OutFile $DestPath -UseBasicParsing
-								}
-								catch {
-									Write-ToLog "Failed to download $($file.name): $_" "Red"
-									$FailedLinks += $file.download_url
-								}
-							}
- 
-							if ($FailedLinks.Count -eq $file_data.Count -and $file_data.Count -gt 0) {
-								Write-ToLog "Error: All mod downloads failed." "Red"
-								$Script:ReachNoPath = $True
-							}
-							else {
-								Write-ToLog "Mods downloaded to: $($WAUConfig.InstallLocation.TrimEnd(' ', '\'))\mods" "Yellow"
-								if ($FailedLinks.Count -gt 0) {
-									Write-ToLog "Failed downloads:" "Red"
-									$FailedLinks | ForEach-Object { Write-ToLog $_ "Red" }
-								}
-								$Script:ReachNoPath = $False
-							}
-						}
-						catch {
-							# 429 = GitHub Rate Limit erreicht -> vorhandene Mods behalten, kein Fehler
-							if ($_.Exception.Response -and [int]$_.Exception.Response.StatusCode -eq 429) {
-								Write-ToLog "GitHub API rate limited (429) - keeping existing mods for this run" "Yellow"
-								$Script:ReachNoPath = $False
-							}
-							else {
-								Write-ToLog "GitHub API error for $ApiUrl : $_" "Red"
-								$Script:ReachNoPath = $True
-							}
-						}
-					}
-				}
-				#Sturcz Ende				
 								
 				
                 if ($ReachNoPath) {

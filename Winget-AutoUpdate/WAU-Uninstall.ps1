@@ -37,6 +37,26 @@ Write-Host "`t                    Winget-AutoUpdate`n" -ForegroundColor Cyan
 Write-Host "`t     https://github.com/user1722/Winget-AutoUpdate`n" -ForegroundColor Magenta
 Write-Host "`t________________________________________________________`n`n"
 
+function Remove-WAUReparsePoints ($Path) {
+    #Sturcz Sicherheit: Verknuepfungen (Junction/Symlink) im WAU-Ordner entfernen, BEVOR rekursiv
+    #geloescht wird. Remove-Item -Recurse folgt in Windows PowerShell 5.1 Verknuepfungen und loescht
+    #dann im Ziel (z. B. in C:\Windows) - mit SYSTEM-Rechten. Entfernt wird nur die Verknuepfung selbst.
+    if (-not $Path -or -not (Test-Path -LiteralPath $Path)) { return }
+    $stack = New-Object System.Collections.Stack
+    $stack.Push([string]$Path)
+    while ($stack.Count -gt 0) {
+        $dir = [string]$stack.Pop()
+        foreach ($e in @([System.IO.Directory]::GetFileSystemEntries($dir))) {
+            $attr = [System.IO.File]::GetAttributes($e)
+            if ($attr -band [System.IO.FileAttributes]::ReparsePoint) {
+                if ($attr -band [System.IO.FileAttributes]::Directory) { [System.IO.Directory]::Delete($e) }
+                else { [System.IO.File]::Delete($e) }
+            }
+            elseif ($attr -band [System.IO.FileAttributes]::Directory) { $stack.Push($e) }
+        }
+    }
+}
+
 try {
     Write-host "Uninstalling WAU..." -ForegroundColor Yellow
     #Get registry install location
@@ -45,6 +65,7 @@ try {
     #Check if installed location exists and delete
     if (Test-Path ($InstallLocation)) {
 
+        Remove-WAUReparsePoints $InstallLocation #Sturcz Sicherheit
         if (!$NoClean) {
             Remove-Item "$InstallLocation\*" -Force -Recurse -Exclude "*.log"
         }
