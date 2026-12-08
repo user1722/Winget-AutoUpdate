@@ -20,9 +20,10 @@ function Update-WAU {
     try {
         Write-ToLog "Downloading the GitHub Repository version $WAUAvailableVersion" "Cyan"
 
-        #Create an unpredictable temp folder for security reasons
-        $MsiFolder = "$env:temp\WAU_$(Get-Date -Format yyyyMMddHHmmss)"
-        New-Item -ItemType Directory -Path $MsiFolder
+        #Sturcz Sicherheit: geschuetzter Temp-Ordner mit Zufallsnamen. Vorher Zeitstempel in
+        #C:\Windows\Temp: ein Benutzer konnte den Ordner vorab anlegen und das MSI austauschen.
+        if (-not (Get-Command New-WAUSecureTempDir -ErrorAction SilentlyContinue)) { . (Join-Path $PSScriptRoot 'New-WAUSecureTempDir.ps1') }
+        $MsiFolder = New-WAUSecureTempDir -Prefix 'WAU-Update'
 
         #Download the msi
         $MsiFile = Join-Path $MsiFolder "WAU.msi"
@@ -52,9 +53,12 @@ function Update-WAU {
 
             Write-ToLog "No MSI found yet."
 
-            #Force to create a zip file
-            $ZipFile = "$WorkingDir\WAU_update.zip"
-            New-Item $ZipFile -ItemType File -Force | Out-Null
+            #Sturcz Sicherheit: Zip und Entpacken im geschuetzten Temp-Ordner, nicht im WAU-Ordner
+            #(dort konnten Benutzer vorab einen Ordner WAU_update mit eigenen Skripten anlegen,
+            #die dann in den functions-Ordner kopiert wurden)
+            if (-not (Get-Command New-WAUSecureTempDir -ErrorAction SilentlyContinue)) { . (Join-Path $PSScriptRoot 'New-WAUSecureTempDir.ps1') }
+            $ZipFolder = New-WAUSecureTempDir -Prefix 'WAU-Update'
+            $ZipFile = Join-Path $ZipFolder "WAU_update.zip"
 
             #Download the zip
             Write-ToLog "Downloading the GitHub Repository Zip version $WAUAvailableVersion" "Cyan"
@@ -62,20 +66,16 @@ function Update-WAU {
 
             #Extract Zip File
             Write-ToLog "Unzipping the WAU Update package" "Cyan"
-            $location = "$WorkingDir\WAU_update"
+            $location = Join-Path $ZipFolder "WAU_update"
             Expand-Archive -Path $ZipFile -DestinationPath $location -Force
             Get-ChildItem -Path $location -Recurse | Unblock-File
 
             #Update scritps
             Write-ToLog "Updating WAU..." "Yellow"
             $TempPath = (Resolve-Path "$location\Winget-AutoUpdate\")[0].Path
-            $ServiceUI = Test-Path "$WorkingDir\ServiceUI.exe"
-            if ($TempPath -and $ServiceUI) {
-                #Do not copy ServiceUI if already existing, causing error if in use.
+            #Sturcz Sicherheit: ServiceUI.exe wird nicht mehr verwendet und nie mehr mitkopiert
+            if ($TempPath) {
                 Copy-Item -Path "$TempPath\*" -Destination "$WorkingDir\" -Exclude ("icons", "ServiceUI.exe") -Recurse -Force
-            }
-            elseif ($TempPath) {
-                Copy-Item -Path "$TempPath\*" -Destination "$WorkingDir\" -Exclude "icons" -Recurse -Force
             }
 
             #Get installed version
@@ -83,8 +83,7 @@ function Update-WAU {
 
             #Remove update zip file and update temp folder
             Write-ToLog "Done. Cleaning temp files..." "Cyan"
-            Remove-Item -Path $ZipFile -Force -ErrorAction SilentlyContinue
-            Remove-Item -Path $location -Recurse -Force -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath $ZipFolder -Recurse -Force -ErrorAction SilentlyContinue
 
             #Set new version to registry
             New-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Winget-AutoUpdate" -Name "DisplayVersion" -Value $InstalledVersion -Force | Out-Null

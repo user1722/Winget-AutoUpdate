@@ -15,7 +15,14 @@ Param(
     }
 
     #Get list of available upgrades on winget format
-    $upgradeResult = & $Winget upgrade --source $src | Where-Object { $_ -notlike "   *" } | Out-String
+    #Sturcz: Fehler abfangen (Haertung aus dem Original 2.7)
+    try {
+        $upgradeResult = & $Winget upgrade --source $src | Where-Object { $_ -notlike "   *" } | Out-String
+    }
+    catch {
+        Write-ToLog "Error while receiving winget upgrade list: $_" "Red"
+        $upgradeResult = $null
+    }
 
     #Start Conversion of winget format to an array. Check if "-----" exists (Winget Error Handling)
     if (!($upgradeResult -match "-----")) {

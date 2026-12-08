@@ -1,8 +1,16 @@
 #Anpassungen Sturcz
 #Anpassungen von Return Werten für Install Skript
+#Sturcz Sicherheit: Downloads in einen geschuetzten Temp-Ordner (New-WAUSecureTempDir) statt mit
+#festem Namen nach C:\Windows\Temp; VC++ nur mit gueltiger Microsoft-Signatur starten;
+#VC++-Link aka.ms/vc14 (liefert 14.50+, der alte VS-2022-Link nur 14.44 -> erreichte die
+#Mindestversion 14.50 nie und lud bei jedem Lauf neu)
 function Install-Prerequisites {
 
+    if (-not (Get-Command New-WAUSecureTempDir -ErrorAction SilentlyContinue)) { . (Join-Path $PSScriptRoot 'New-WAUSecureTempDir.ps1') }
+    $PrereqTemp = $null
+
     try {
+        $PrereqTemp = New-WAUSecureTempDir -Prefix 'WAU-Prereq'
 
         Write-ToLog "Checking prerequisites..." "Yellow"
 
@@ -33,12 +41,16 @@ function Install-Prerequisites {
                 }
  
                 #Download and install
-                $SourceURL = "https://aka.ms/vs/17/release/VC_redist.$OSArch.exe"
-                $Installer = "$env:TEMP\VC_redist.$OSArch.exe"
+                $SourceURL = "https://aka.ms/vc14/VC_redist.$OSArch.exe"
+                $Installer = Join-Path $PrereqTemp "VC_redist.$OSArch.exe"
                 Write-ToLog "-> Downloading $SourceURL..."
                 Invoke-WebRequest $SourceURL -OutFile $Installer -UseBasicParsing
+                $Sig = Get-AuthenticodeSignature -FilePath $Installer
+                if ($Sig.Status -ne 'Valid' -or $Sig.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') {
+                    throw "VC_redist signature not valid: $($Sig.Status) $($Sig.SignerCertificate.Subject)"
+                }
                 Write-ToLog "-> Installing VC_redist.$OSArch.exe..."
-                Start-Process -FilePath $Installer -Args "/quiet /norestart" -Wait
+                Start-Process -FilePath $Installer -Args "/install /quiet /norestart" -Wait
                 Write-ToLog "-> MS Visual C++ 2015-2022 installed successfully." "Green"
             }
             catch {
@@ -60,7 +72,7 @@ function Install-Prerequisites {
                 Write-ToLog "Microsoft.VCLibs.140.00.UWPDesktop is not installed" "Red"
                 #Download
                 $VCLibsUrl = "https://aka.ms/Microsoft.VCLibs.x64.14.00.Desktop.appx"
-                $VCLibsFile = "$env:TEMP\Microsoft.VCLibs.x64.14.00.Desktop.appx"
+                $VCLibsFile = Join-Path $PrereqTemp "Microsoft.VCLibs.x64.14.00.Desktop.appx"
                 Write-ToLog "-> Downloading Microsoft.VCLibs.140.00.UWPDesktop..."
                 Invoke-WebRequest -Uri $VCLibsUrl -OutFile $VCLibsFile -UseBasicParsing
                 #Install
@@ -82,7 +94,7 @@ function Install-Prerequisites {
                 Write-ToLog "Microsoft.UI.Xaml.2.8 is not installed" "Red"
                 #Download
                 $UIXamlUrl = "https://github.com/microsoft/microsoft-ui-xaml/releases/download/v2.8.6/Microsoft.UI.Xaml.2.8.x64.appx"
-                $UIXamlFile = "$env:TEMP\Microsoft.UI.Xaml.2.8.x64.appx"
+                $UIXamlFile = Join-Path $PrereqTemp "Microsoft.UI.Xaml.2.8.x64.appx"
                 Write-ToLog "-> Downloading Microsoft.UI.Xaml.2.8..."
                 Invoke-WebRequest -Uri $UIXamlUrl -OutFile $UIXamlFile -UseBasicParsing
                 #Install
@@ -139,7 +151,7 @@ function Install-Prerequisites {
                 #Download WinGet MSIXBundle
                 Write-ToLog "-> Downloading WinGet MSIXBundle for App Installer..."
                 $WinGetURL = "https://github.com/microsoft/winget-cli/releases/download/v$WinGetAvailableVersion/Microsoft.DesktopAppInstaller_8wekyb3d8bbwe.msixbundle"
-                $WingetInstaller = "$env:TEMP\Microsoft.DesktopAppInstaller_8wekyb3d8bbwe.msixbundle"
+                $WingetInstaller = Join-Path $PrereqTemp "Microsoft.DesktopAppInstaller_8wekyb3d8bbwe.msixbundle"
                 Invoke-WebRequest -Uri $WinGetURL -OutFile $WingetInstaller -UseBasicParsing
  
                 #Install
@@ -181,5 +193,8 @@ function Install-Prerequisites {
         Write-ToLog $_.Exception.Message "Red"
         Write-ToLog $_.ScriptStackTrace "Red"
         return $false
+    }
+    finally {
+        if ($PrereqTemp) { Remove-Item -LiteralPath $PrereqTemp -Recurse -Force -ErrorAction SilentlyContinue }
     }
 }
