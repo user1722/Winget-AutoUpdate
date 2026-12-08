@@ -1,4 +1,4 @@
-# WAU-Mods (Steiff)
+# WAU-Mods
 
 Alle Mods laden den gemeinsamen Helfer `_WAU-ModHelper.ps1` (gleicher Ordner).
 Die Datei muss mit im Repo liegen. Fehlt sie, lassen die `-preinstall`-Mods das
