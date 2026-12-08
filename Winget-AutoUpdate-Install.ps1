@@ -126,6 +126,7 @@ param(
 #Include external Functions
 . "$PSScriptRoot\Winget-AutoUpdate\functions\Install-Prerequisites.ps1"
 . "$PSScriptRoot\Winget-AutoUpdate\functions\Invoke-DirProtect.ps1"
+. "$PSScriptRoot\Winget-AutoUpdate\functions\New-WAUSecureTempDir.ps1"
 #. "$PSScriptRoot\Winget-AutoUpdate\functions\Update-WinGet.ps1"
 . "$PSScriptRoot\Winget-AutoUpdate\functions\Update-StoreApps.ps1"
 . "$PSScriptRoot\Winget-AutoUpdate\functions\Add-Shortcut.ps1"
@@ -145,16 +146,22 @@ function Install-WingetAutoUpdate {
         }
         elseif ($NoClean) {
             #Keep critical files
+            Remove-WAUReparsePoints $WAUinstallPath #Sturcz Sicherheit
             Get-ChildItem -Path $WAUinstallPath -Exclude *.txt, mods, logs, icons | Remove-Item -Recurse -Force
             Copy-Item -Path "$PSScriptRoot\Winget-AutoUpdate\*" -Destination $WAUinstallPath -Exclude icons -Recurse -Force -ErrorAction SilentlyContinue #Exclude icons if personalized
             Write-ToLog "-> Updating previous installation. Keeping critical existing files..."
         }
         else {
             #Keep logs only
+            Remove-WAUReparsePoints $WAUinstallPath #Sturcz Sicherheit
             Get-ChildItem -Path $WAUinstallPath -Exclude logs | Remove-Item -Recurse -Force
             Copy-Item -Path "$PSScriptRoot\Winget-AutoUpdate\*" -Destination $WAUinstallPath -Recurse -Force -ErrorAction SilentlyContinue
             Write-ToLog "-> Updating previous installation..."
         }
+
+        #Sturcz Sicherheit: ServiceUI.exe wird nicht mehr verwendet. Damit liefen WAU und alle
+        #Installer als SYSTEM auf dem Desktop des Benutzers, und es laedt DLLs aus dem WAU-Ordner.
+        Remove-Item -LiteralPath "$WAUinstallPath\ServiceUI.exe" -Force -ErrorAction SilentlyContinue
 
         #White List or Black List apps
         if ($UseWhiteList) {
@@ -310,21 +317,15 @@ function Install-WingetAutoUpdate {
         }
 
         #Security check
-        Write-ToLog "-> Checking Mods Directory:"
-        $Protected = Invoke-DirProtect "$WAUinstallPath\mods"
+        #Sturcz Sicherheit: ganzer WAU-Ordner statt nur mods und functions (im Stammordner durften
+        #Benutzer sonst Dateien anlegen, die als SYSTEM ausgefuehrt werden konnten)
+        Write-ToLog "-> Securing WAU Directory:"
+        $Protected = Invoke-DirProtect "$WAUinstallPath"
         if ($Protected -eq $True) {
-            Write-ToLog "   The mods directory is secured!" "Cyan"
+            Write-ToLog "   The WAU directory is secured!" "Cyan"
         }
         else {
-            Write-ToLog "   Error: The mods directory couldn't be verified as secured!" "Red"
-        }
-        Write-ToLog "-> Checking Functions Directory:"
-        $Protected = Invoke-DirProtect "$WAUinstallPath\Functions"
-        if ($Protected -eq $True) {
-            Write-ToLog "   The Functions directory is secured!" "Cyan"
-        }
-        else {
-            Write-ToLog "   Error: The Functions directory couldn't be verified as secured!" "Red"
+            Write-ToLog "   Error: The WAU directory couldn't be verified as secured!" "Red"
         }
 
         #Create Shortcuts
@@ -375,6 +376,7 @@ function Uninstall-WingetAutoUpdate {
         try {
             if (!$NoClean) {
                 Write-ToLog "-> Removing files and config."
+                Remove-WAUReparsePoints $InstallLocation #Sturcz Sicherheit
                 Get-ChildItem -Path $InstallLocation -Exclude logs | Remove-Item -Force -Recurse
                 if (Test-Path "${env:ProgramData}\Microsoft\IntuneManagementExtension\Logs\WAU-updates.log") {
                     Remove-Item -Path "${env:ProgramData}\Microsoft\IntuneManagementExtension\Logs\WAU-updates.log" -Force -ErrorAction SilentlyContinue | Out-Null
@@ -386,6 +388,7 @@ function Uninstall-WingetAutoUpdate {
             else {
                 #Keep critical files
                 Write-ToLog "-> Removing files. Keeping config."
+                Remove-WAUReparsePoints $InstallLocation #Sturcz Sicherheit
                 Get-ChildItem -Path $InstallLocation -Exclude *.txt, mods, logs | Remove-Item -Recurse -Force
             }
             & reg delete "HKCR\AppUserModelId\Windows.SystemToast.Winget.Notification" /f | Out-Null
