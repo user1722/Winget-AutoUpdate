@@ -465,5 +465,5 @@ Zoom.Zoom.EXE
 #Microsoft.WindowsAppRuntime.1.7
 #Microsoft.WindowsAppRuntime.1.8
 #Microsoft.WindowsAppRuntime.1.9
-#MySolutionsNORDIC.NSClient++
+MySolutionsNORDIC.NSClient++
 #Microsoft.PowerBI
