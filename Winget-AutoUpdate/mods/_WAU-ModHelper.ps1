@@ -1,5 +1,5 @@
 # =====================================================================================
-# _WAU-ModHelper.ps1 - gemeinsame Funktionen fuer die WAU-Mods (Steiff)
+# _WAU-ModHelper.ps1 - gemeinsame Funktionen fuer die WAU-Mods
 # =====================================================================================
 # Jeder Mod laedt diese Datei per Dot-Sourcing (Block "Helfer laden" am Anfang des Mods).
 # Windows PowerShell 5.1. Laeuft in drei Umgebungen:

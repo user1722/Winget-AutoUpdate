@@ -1,6 +1,6 @@
 # Microsoft.AppInstaller-preinstall.ps1
 # winget/App Installer: Update auslassen, wenn winget bereits auf der Zielversion ist.
-# Hintergrund: Auf einigen PCs (u. a. P265, P283, PR7IGBVIGVMDSO6) "aktualisierte" WAU
+# Hintergrund: Auf einigen PCs "aktualisierte" WAU
 # AppInstaller bei jedem Lauf von 1.29.380 auf 1.29.380 - Exit 0, Version unveraendert,
 # von WAU als Fehlschlag gezaehlt. Echte Updates laufen weiter durch.
 
