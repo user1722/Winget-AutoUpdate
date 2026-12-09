@@ -139,6 +139,16 @@ function Install-WingetAutoUpdate {
     Write-ToLog "Installing WAU $WAUVersion..." "Yellow"
 
     try {
+        #Sturcz Sicherheit: Zielordner ZUERST sperren - vor dem Kopieren und bevor SYSTEM-Aufgaben
+        #angelegt werden. Ab hier kann kein Benutzer mehr Dateien in den WAU-Ordner legen.
+        if (!(Test-Path -LiteralPath $WAUinstallPath)) { New-Item -ItemType Directory -Path $WAUinstallPath -Force | Out-Null }
+        if ((Get-Item -LiteralPath $WAUinstallPath -Force).Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
+            throw "The WAU directory is a link ($WAUinstallPath) - installation stopped"
+        }
+        if (-not ((Test-DirProtect $WAUinstallPath) -or (Invoke-DirProtect $WAUinstallPath))) {
+            throw "The WAU directory could not be secured ($WAUinstallPath) - installation stopped"
+        }
+
         #Copy files to location
         if (!(Test-Path "$WAUinstallPath\Winget-Upgrade.ps1")) {
             Copy-Item -Path "$PSScriptRoot\Winget-AutoUpdate\*" -Destination $WAUinstallPath -Recurse -Force -ErrorAction SilentlyContinue
@@ -186,6 +196,19 @@ function Install-WingetAutoUpdate {
                 Write-ToLog "-> No Blacklist was existing. Copied from install sources."
             }
         }
+
+        #Sturcz Sicherheit: ganzen Baum pruefen (Verknuepfungen, Besitzer, eigene Rechte, fremde Dateien),
+        #BEVOR die SYSTEM-Aufgaben angelegt und die Version eingetragen wird. Gelingt das nicht: Abbruch.
+        #(Die Intune-Erkennung ueber DisplayVersion schlaegt dann fehl, weil die neue Version fehlt.)
+        Write-ToLog "-> Securing WAU Directory:"
+        $TreeCheck = Protect-WAUTree -WAUPath $WAUinstallPath -Install
+        foreach ($m in $TreeCheck.Actions) { Write-ToLog "   $m" "Gray" }
+        foreach ($m in $TreeCheck.Alerts) { Write-ToLog "   WARNING: $m" "Red" }
+        foreach ($m in $TreeCheck.Failures) { Write-ToLog "   ERROR: $m" "Red" }
+        if (-not $TreeCheck.Ok) {
+            throw "The WAU directory couldn't be secured - stopped before creating the SYSTEM tasks"
+        }
+        Write-ToLog "   The WAU directory is secured!" "Cyan"
 
         # Set dummy regkeys for notification name and icon
         & reg add "HKCR\AppUserModelId\Windows.SystemToast.Winget.Notification" /v DisplayName /t REG_EXPAND_SZ /d "Application Update" /f | Out-Null
@@ -316,18 +339,6 @@ function Install-WingetAutoUpdate {
             New-ItemProperty $regPath -Name WAU_StartMenuShortcut -Value 1 -PropertyType DWord -Force | Out-Null
         }
 
-        #Security check
-        #Sturcz Sicherheit: ganzer WAU-Ordner statt nur mods und functions (im Stammordner durften
-        #Benutzer sonst Dateien anlegen, die als SYSTEM ausgefuehrt werden konnten)
-        Write-ToLog "-> Securing WAU Directory:"
-        $Protected = Invoke-DirProtect "$WAUinstallPath"
-        if ($Protected -eq $True) {
-            Write-ToLog "   The WAU directory is secured!" "Cyan"
-        }
-        else {
-            Write-ToLog "   Error: The WAU directory couldn't be verified as secured!" "Red"
-        }
-
         #Create Shortcuts
         if ($StartMenuShortcut) {
             if (!(Test-Path "${env:ProgramData}\Microsoft\Windows\Start Menu\Programs\Winget-AutoUpdate (WAU)")) {
@@ -358,6 +369,7 @@ function Install-WingetAutoUpdate {
     }
     catch {
         Write-ToLog "-> WAU Installation failed! Error $_ - Try running me with admin rights.`n" "Red"
+        $Script:InstallFailed = $true
         Start-sleep 1
         return $False
     }
@@ -509,6 +521,7 @@ if (!$Uninstall) {
     else {
 		Write-ToLog "Prerequisites returned false"
         Write-ToLog "Winget is mandatory to execute WAU." "Red"
+        $Script:InstallFailed = $true
     }
 }
 else {
@@ -522,3 +535,7 @@ if (Test-Path "$WAUinstallPath\Version.txt") {
 
 Write-ToLog "End of process." "Cyan"
 Start-Sleep 3
+
+#Sturcz: Fehler als Exit-Code melden (install.bat wartet allerdings nicht darauf - fuer Intune zaehlt die Erkennungsregel)
+if ($Script:InstallFailed) { exit 1 }
+exit 0
