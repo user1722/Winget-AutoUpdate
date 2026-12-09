@@ -1,6 +1,6 @@
 <#
 
-Sturcz Anpassung
+ST Anpassung
 Links mit Romanitho austauschen gegen user1722
 //github.com/user1722/
 
@@ -139,7 +139,7 @@ function Install-WingetAutoUpdate {
     Write-ToLog "Installing WAU $WAUVersion..." "Yellow"
 
     try {
-        #Sturcz Sicherheit: Zielordner ZUERST sperren - vor dem Kopieren und bevor SYSTEM-Aufgaben
+        #ST Sicherheit: Zielordner ZUERST sperren - vor dem Kopieren und bevor SYSTEM-Aufgaben
         #angelegt werden. Ab hier kann kein Benutzer mehr Dateien in den WAU-Ordner legen.
         if (!(Test-Path -LiteralPath $WAUinstallPath)) { New-Item -ItemType Directory -Path $WAUinstallPath -Force | Out-Null }
         if ((Get-Item -LiteralPath $WAUinstallPath -Force).Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
@@ -156,20 +156,20 @@ function Install-WingetAutoUpdate {
         }
         elseif ($NoClean) {
             #Keep critical files
-            Remove-WAUReparsePoints $WAUinstallPath #Sturcz Sicherheit
+            Remove-WAUReparsePoints $WAUinstallPath #ST Sicherheit
             Get-ChildItem -Path $WAUinstallPath -Exclude *.txt, mods, logs, icons | Remove-Item -Recurse -Force
             Copy-Item -Path "$PSScriptRoot\Winget-AutoUpdate\*" -Destination $WAUinstallPath -Exclude icons -Recurse -Force -ErrorAction SilentlyContinue #Exclude icons if personalized
             Write-ToLog "-> Updating previous installation. Keeping critical existing files..."
         }
         else {
             #Keep logs only
-            Remove-WAUReparsePoints $WAUinstallPath #Sturcz Sicherheit
+            Remove-WAUReparsePoints $WAUinstallPath #ST Sicherheit
             Get-ChildItem -Path $WAUinstallPath -Exclude logs | Remove-Item -Recurse -Force
             Copy-Item -Path "$PSScriptRoot\Winget-AutoUpdate\*" -Destination $WAUinstallPath -Recurse -Force -ErrorAction SilentlyContinue
             Write-ToLog "-> Updating previous installation..."
         }
 
-        #Sturcz Sicherheit: ServiceUI.exe wird nicht mehr verwendet. Damit liefen WAU und alle
+        #ST Sicherheit: ServiceUI.exe wird nicht mehr verwendet. Damit liefen WAU und alle
         #Installer als SYSTEM auf dem Desktop des Benutzers, und es laedt DLLs aus dem WAU-Ordner.
         Remove-Item -LiteralPath "$WAUinstallPath\ServiceUI.exe" -Force -ErrorAction SilentlyContinue
 
@@ -197,7 +197,7 @@ function Install-WingetAutoUpdate {
             }
         }
 
-        #Sturcz Sicherheit: ganzen Baum pruefen (Verknuepfungen, Besitzer, eigene Rechte, fremde Dateien),
+        #ST Sicherheit: ganzen Baum pruefen (Verknuepfungen, Besitzer, eigene Rechte, fremde Dateien),
         #BEVOR die SYSTEM-Aufgaben angelegt und die Version eingetragen wird. Gelingt das nicht: Abbruch.
         #(Die Intune-Erkennung ueber DisplayVersion schlaegt dann fehl, weil die neue Version fehlt.)
         Write-ToLog "-> Securing WAU Directory:"
@@ -388,7 +388,7 @@ function Uninstall-WingetAutoUpdate {
         try {
             if (!$NoClean) {
                 Write-ToLog "-> Removing files and config."
-                Remove-WAUReparsePoints $InstallLocation #Sturcz Sicherheit
+                Remove-WAUReparsePoints $InstallLocation #ST Sicherheit
                 Get-ChildItem -Path $InstallLocation -Exclude logs | Remove-Item -Force -Recurse
                 if (Test-Path "${env:ProgramData}\Microsoft\IntuneManagementExtension\Logs\WAU-updates.log") {
                     Remove-Item -Path "${env:ProgramData}\Microsoft\IntuneManagementExtension\Logs\WAU-updates.log" -Force -ErrorAction SilentlyContinue | Out-Null
@@ -400,7 +400,7 @@ function Uninstall-WingetAutoUpdate {
             else {
                 #Keep critical files
                 Write-ToLog "-> Removing files. Keeping config."
-                Remove-WAUReparsePoints $InstallLocation #Sturcz Sicherheit
+                Remove-WAUReparsePoints $InstallLocation #ST Sicherheit
                 Get-ChildItem -Path $InstallLocation -Exclude *.txt, mods, logs | Remove-Item -Recurse -Force
             }
             & reg delete "HKCR\AppUserModelId\Windows.SystemToast.Winget.Notification" /f | Out-Null
@@ -539,6 +539,6 @@ if (Test-Path "$WAUinstallPath\Version.txt") {
 Write-ToLog "End of process." "Cyan"
 Start-Sleep 3
 
-#Sturcz: Fehler als Exit-Code melden (install.bat wartet allerdings nicht darauf - fuer Intune zaehlt die Erkennungsregel)
+#ST: Fehler als Exit-Code melden (install.bat wartet allerdings nicht darauf - fuer Intune zaehlt die Erkennungsregel)
 if ($Script:InstallFailed) { exit 1 }
 exit 0
