@@ -73,6 +73,7 @@ else {
 . "$realPath\functions\Confirm-Installation.ps1"
 . "$realPath\functions\Compare-SemVer.ps1"
 . "$realPath\functions\New-WAUSecureTempDir.ps1"
+. "$realPath\functions\ConvertTo-WingetArgumentArray.ps1"
 
 #Check if App exists in Winget Repository
 function Confirm-Exist ($AppID) {
@@ -120,6 +121,28 @@ function Test-ModsInstall ($AppID) {
     }
 
     return $ModsPreInstall, $ModsInstall, $ModsInstalledOnce, $ModsInstalled
+}
+
+#Upstream 2.10/2.12: -override.txt / -custom.txt / -arguments.txt auch bei Installationen.
+#Sturcz-Reihenfolge wie bei Test-ModsInstall: zuerst .\mods (Paket), dann WAU-mods.
+function Get-ModsInstallArgs ($AppID) {
+    $ModsOverride = $null
+    $ModsCustom = $null
+    $ModsArguments = $null
+    foreach ($ModsDir in @(".\mods", $WAUModsLocation)) {
+        if (-not $ModsDir) { continue }
+        if (-not $ModsOverride -and (Test-Path -LiteralPath "$ModsDir\$AppID-override.txt")) {
+            $ModsOverride = (Get-Content -LiteralPath "$ModsDir\$AppID-override.txt" -Raw).Trim()
+        }
+        if (-not $ModsCustom -and (Test-Path -LiteralPath "$ModsDir\$AppID-custom.txt")) {
+            $ModsCustom = (Get-Content -LiteralPath "$ModsDir\$AppID-custom.txt" -Raw).Trim()
+        }
+        if (-not $ModsArguments -and (Test-Path -LiteralPath "$ModsDir\$AppID-arguments.txt")) {
+            $lines = Get-Content -LiteralPath "$ModsDir\$AppID-arguments.txt" | Where-Object { $_.Trim() -ne "" -and -not $_.TrimStart().StartsWith("#") }
+            if ($lines) { $ModsArguments = ($lines -join " ").Trim() }
+        }
+    }
+    return $ModsOverride, $ModsCustom, $ModsArguments
 }
 
 #Check if uninstall modifications exist in "mods" directory
@@ -197,7 +220,27 @@ function Install-App ($AppID, $AppArgs) {
 
         #Install App
         Write-ToLog "-> Installing $AppID..." "Yellow"
+        #Upstream 2.10/2.12: Override/Custom/Arguments-Mods (Sturcz: ohne diese Dateien unveraendert,
+        #Argumente aus der Kommandozeile wie -v werden weiterhin angehaengt)
+        $ModsOverride, $ModsCustom, $ModsArguments = Get-ModsInstallArgs $AppID
+        $AppArgsArray = @()
+        if ("$AppArgs".Trim()) { $AppArgsArray = @("$AppArgs".Trim() -split '\s+') }
+        $WingetBaseArgs = @("install", "--id", $AppID, "-e", "--accept-package-agreements", "--accept-source-agreements", "-s", "winget")
+        if ($ModsOverride) {
+            Write-ToLog "-> Arguments (overriding default): $ModsOverride"
+            $WingetArgs = $WingetBaseArgs + $AppArgsArray + @("--override", $ModsOverride)
+        }
+        elseif ($ModsCustom) {
+            Write-ToLog "-> Arguments (customizing default): $ModsCustom"
+            $WingetArgs = $WingetBaseArgs + @("-h") + $AppArgsArray + @("--custom", $ModsCustom)
+        }
+        elseif ($ModsArguments) {
+            Write-ToLog "-> Arguments (winget-level): $ModsArguments"
+            $WingetArgs = $WingetBaseArgs + @(ConvertTo-WingetArgumentArray $ModsArguments) + @("-h") + $AppArgsArray
+        }
+        else {
         $WingetArgs = "install --id $AppID -e --accept-package-agreements --accept-source-agreements -s winget -h $AppArgs" -split " "
+        }
         Write-ToLog "-> Running: `"$Winget`" $WingetArgs"
         & "$Winget" $WingetArgs | Where-Object { $_ -notlike "   *" } | Tee-Object -file $LogFile -Append
 
@@ -373,6 +416,8 @@ if ("$env:PROCESSOR_ARCHITEW6432" -ne "ARM64") {
 $null = & "$env:WINDIR\System32\cmd.exe" /c '' #Tip for ISE (Sturcz: voller Pfad)
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $Script:ProgressPreference = 'SilentlyContinue'
+#Upstream 2.11: TLS 1.2 zuschalten, ohne andere Protokolle abzuschalten
+[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
 #Check if current process is elevated (System or admin user)
 $CurrentPrincipal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())

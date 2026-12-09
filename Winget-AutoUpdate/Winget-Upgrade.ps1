@@ -14,7 +14,7 @@
 # Installer oder Auto-Update kommen (Besitzer SYSTEM/Administratoren).
 $Script:SkippedFunctions = @();
 $TrustedOwnerSids = @('S-1-5-18', 'S-1-5-32-544', 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464');
-$KnownFunctionFiles = @('Add-ScopeMachine.ps1', 'Add-Shortcut.ps1', 'Compare-SemVer.ps1', 'Confirm-Installation.ps1', 'Get-AZCopy.ps1', 'Get-AppInfo.ps1',
+$KnownFunctionFiles = @('Add-ScopeMachine.ps1', 'Add-Shortcut.ps1', 'Compare-SemVer.ps1', 'Confirm-Installation.ps1', 'ConvertTo-WingetArgumentArray.ps1', 'Get-AZCopy.ps1', 'Get-AppInfo.ps1',
     'Get-ExcludedApps.ps1', 'Get-IncludedApps.ps1', 'Get-NotifLocale.ps1', 'Get-WAUAvailableVersion.ps1', 'Get-WAUConfig.ps1', 'Get-WingetCmd.ps1',
     'Get-WingetOutdatedApps.ps1', 'Get-WingetSystemApps.ps1', 'Install-Prerequisites.ps1', 'Invoke-DirProtect.ps1', 'Invoke-LogRotation.ps1',
     'New-WAUSecureTempDir.ps1', 'Start-NotifTask.ps1', 'Sync-WAUGitHubMods.ps1', 'Test-ListPath.ps1', 'Test-Mods.ps1', 'Test-ModsPath.ps1',
@@ -35,6 +35,9 @@ Get-ChildItem -Path "$($Script:WorkingDir)\functions" -File -Filter "*.ps1" -Dep
 $null = & "$env:WINDIR\System32\cmd.exe" /c '';
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8;
 $Script:ProgressPreference = [System.Management.Automation.ActionPreference]::SilentlyContinue;
+# Upstream 2.11: TLS 1.2 fuer alle Downloads dieses Laufs zuschalten (Whitelist, Releases, Prerequisites),
+# ohne andere Protokolle abzuschalten
+[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12;
 
 # Set GitHub Repo
 [string]$Script:GitHub_Repo = "Winget-AutoUpdate";
