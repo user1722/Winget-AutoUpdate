@@ -492,6 +492,9 @@ $null = cmd /c '' #Tip for ISE
 # Workaround for ARM64 (Access Denied / Win32 internal Server error)
 $Script:ProgressPreference = 'SilentlyContinue'
 
+#Upstream 2.11: TLS 1.2 zuschalten (Downloads der Prerequisites), ohne andere Protokolle abzuschalten
+[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+
 #Set install log file
 $Script:LogFile = "$WAUinstallPath\logs\WAU-Installer.log"
 
