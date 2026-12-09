@@ -48,6 +48,32 @@ Der GitHub-Download in `Winget-Upgrade.ps1` laedt nur diese Endungen:
 `-uninstall`, `-uninstalled`, `-upgrade` (.ps1/.txt) sowie `_WAU-*.ps1`.
 `-notinstalled.ps1` und `-custom.txt` werden NICHT verteilt.
 
+## Installer-Parameter pro App (`-override.txt`, `-custom.txt`, `-arguments.txt`)
+
+Gelten fuer WAU-Updates und (ab WAU 2.20.0) auch fuer Installationen ueber `winget-install.ps1`
+(dort zuerst `.\mods` im Intune-Paket, dann der WAU-Mods-Ordner). Vorrang: override > custom > arguments.
+
+| Datei | Wirkung |
+|---|---|
+| `<AppId>-override.txt` | ersetzt die Installer-Parameter komplett (winget `--override`, ohne `-h`) |
+| `<AppId>-custom.txt` | haengt Parameter an die Standard-Parameter an (winget `--custom`) |
+| `<AppId>-arguments.txt` | zusaetzliche **winget**-Parameter, z. B. `--architecture x64`, `--scope machine`, `--locale de-DE` |
+
+`-arguments.txt`: eine oder mehrere Zeilen, Zeilen mit `#` werden ignoriert, Werte mit Leerzeichen in "..." setzen.
+
+### Version festhalten (Pin)
+
+`<AppId>-arguments.txt` mit `--version 1.2.3` (oder `-v 1.2.3`):
+- installiert aelter -> Update genau auf 1.2.3, nicht auf die neueste Version
+- installiert = 1.2.3 -> App wird uebersprungen
+- installiert neuer als 1.2.3 -> App wird uebersprungen (es wird **nicht** heruntergestuft)
+- ein `-override.txt` oder `-custom.txt` derselben App hat Vorrang, dann gilt der Pin nicht
+
+Beispiel `Java.Beispiel-arguments.txt`:
+
+    # FUTURA braucht diese Version - Pin bis Freigabe der neuen Version
+    --version 17.0.12
+
 ## Logs und Status auf dem Client
 
 - `C:\ProgramData\Winget-AutoUpdate\logs\mods.log` - ausfuehrlich
