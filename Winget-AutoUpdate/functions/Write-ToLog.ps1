@@ -10,18 +10,10 @@ function Write-ToLog {
     )
 
     #Create file if doesn't exist
+    #Sturcz Sicherheit: keine Aendern-Rechte mehr fuer alle Benutzer auf die Logdatei (Protokoll war
+    #von jedem Benutzer aenderbar/loeschbar). Benutzerlaeufe loggen ins eigene Profil (Winget-Upgrade.ps1).
     if (!(Test-Path $LogFile)) {
         New-Item -ItemType File -Path $LogFile -Force | Out-Null
-
-        #Set ACL for users on logfile
-        $NewAcl = Get-Acl -Path $LogFile
-        $identity = New-Object System.Security.Principal.SecurityIdentifier S-1-5-11
-        $fileSystemRights = "Modify"
-        $type = "Allow"
-        $fileSystemAccessRuleArgumentList = $identity, $fileSystemRights, $type
-        $fileSystemAccessRule = New-Object -TypeName System.Security.AccessControl.FileSystemAccessRule -ArgumentList $fileSystemAccessRuleArgumentList
-        $NewAcl.SetAccessRule($fileSystemAccessRule)
-        Set-Acl -Path $LogFile -AclObject $NewAcl
     }
 
     #If header requested
