@@ -3,6 +3,32 @@
 #Sturcz anpassung der Preinstall für abbruch bei Prozess fehler Skripte
 Function Update-App ($app) {
 
+    #Upstream 2.9/2.11: Argumente pro App ({AppID}-arguments.txt) und Versions-Pin (--version / -v).
+    #Sturcz: nur ergaenzt - Preinstall-/Exit-Code-Logik weiter unten bleibt unveraendert.
+    #Abweichend vom Original wird nie heruntergestuft: ist die installierte Version neuer als der Pin,
+    #wird die App uebersprungen.
+    $ModsArguments = Get-ModsArguments $($app.Id)
+    if ($ModsArguments) {
+        $modsArgArray = @(ConvertTo-WingetArgumentArray $ModsArguments)
+        $versionIndex = [array]::IndexOf($modsArgArray, '--version')
+        if ($versionIndex -lt 0) { $versionIndex = [array]::IndexOf($modsArgArray, '-v') }
+        if ($versionIndex -ge 0 -and ($versionIndex + 1) -lt $modsArgArray.Count) {
+            $pinnedVersion = $modsArgArray[$versionIndex + 1]
+            if ($app.Version -like "$pinnedVersion*") {
+                Write-ToLog "$($app.Name) $($app.Version) is already the pinned version ($pinnedVersion), skipping." "Green"
+                return
+            }
+            $installedIsNewer = $false
+            try { $installedIsNewer = [version]($app.Version -replace '[^0-9.].*$', '') -gt [version]($pinnedVersion -replace '[^0-9.].*$', '') } catch { $installedIsNewer = $false }
+            if ($installedIsNewer) {
+                Write-ToLog "$($app.Name) $($app.Version) is newer than the pinned version $pinnedVersion - no downgrade, skipping." "Yellow"
+                return
+            }
+            $app.AvailableVersion = $pinnedVersion
+            Write-ToLog "-> $($app.Name) version pinned to $pinnedVersion via arguments mod" "DarkYellow"
+        }
+    }
+
     #Get App Info
     $ReleaseNoteURL = Get-AppInfo $app.Id
     if ($ReleaseNoteURL) {
@@ -64,6 +90,11 @@ Function Update-App ($app) {
          Write-ToLog "-> Running (customizing default): Winget upgrade --id $($app.Id) -e --accept-package-agreements --accept-source-agreements -s winget -h --custom $ModsCustom"
          & $Winget upgrade --id $($app.Id) -e --accept-package-agreements --accept-source-agreements -s winget -h --custom $ModsCustom | Where-Object { $_ -notlike "   *" } | Tee-Object -file $LogFile -Append
     }
+    elseif ($ModsArguments) {
+        $argArray = @(ConvertTo-WingetArgumentArray $ModsArguments)
+        Write-ToLog "-> Running (arguments): Winget upgrade --id $($app.Id) -e --accept-package-agreements --accept-source-agreements -s winget $ModsArguments -h"
+        & $Winget upgrade --id $($app.Id) -e --accept-package-agreements --accept-source-agreements -s winget @argArray -h | Where-Object { $_ -notlike "   *" } | Tee-Object -file $LogFile -Append
+    }
     else {
         Write-ToLog "-> Running: Winget upgrade --id $($app.Id) -e --accept-package-agreements --accept-source-agreements -s winget -h"
         & $Winget upgrade --id $($app.Id) -e --accept-package-agreements --accept-source-agreements -s winget -h | Where-Object { $_ -notlike "   *" } | Tee-Object -file $LogFile -Append
@@ -99,6 +130,11 @@ Function Update-App ($app) {
             elseif ($ModsCustom) {
                  Write-ToLog "-> Running (customizing default): Winget install --id $($app.Id) -e --accept-package-agreements --accept-source-agreements -s winget -h --force --custom $ModsCustom"
                  & $Winget install --id $($app.Id) -e --accept-package-agreements --accept-source-agreements -s winget -h --force --custom $ModsCustom | Where-Object { $_ -notlike "   *" } | Tee-Object -file $LogFile -Append
+            }
+            elseif ($ModsArguments) {
+                $argArray = @(ConvertTo-WingetArgumentArray $ModsArguments)
+                Write-ToLog "-> Running (arguments): Winget install --id $($app.Id) -e --accept-package-agreements --accept-source-agreements -s winget $ModsArguments -h --force"
+                & $Winget install --id $($app.Id) -e --accept-package-agreements --accept-source-agreements -s winget @argArray -h --force | Where-Object { $_ -notlike "   *" } | Tee-Object -file $LogFile -Append
             }
             else {
                 Write-ToLog "-> Running: Winget install --id $($app.Id) -e --accept-package-agreements --accept-source-agreements -s winget -h --force"

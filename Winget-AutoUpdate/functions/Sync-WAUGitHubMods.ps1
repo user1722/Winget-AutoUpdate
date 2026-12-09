@@ -38,7 +38,7 @@ function Sync-WAUGitHubMods {
 
     $ModsDir = Join-Path $WAUPath 'mods'
     $CacheFile = Join-Path $WAUPath 'config\github-mods.json'
-    $AllowedPattern = '^(?:_WAU-[a-zA-Z0-9_-]+\.ps1|[a-zA-Z0-9._+\-]+-(?:install|preinstall|installed|override|preuninstall|uninstall|uninstalled|upgrade)\.(?:ps1|txt))$'
+    $AllowedPattern = '^(?:_WAU-[a-zA-Z0-9_-]+\.ps1|[a-zA-Z0-9._+\-]+-(?:install|preinstall|installed|notinstalled|override|custom|arguments|preuninstall|uninstall|uninstalled|upgrade)\.(?:ps1|txt))$'
 
     if (-not (Test-Path -LiteralPath $ModsDir)) { $null = New-Item -Path $ModsDir -ItemType Directory -Force }
 

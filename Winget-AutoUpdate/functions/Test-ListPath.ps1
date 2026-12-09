@@ -1,6 +1,8 @@
 #Function to check Block/Allow List External Path
 
 function Test-ListPath ($ListPath, $UseWhiteList, $WingetUpdatePath) {
+    # Upstream 2.11: TLS 1.2 zuschalten, ohne andere Protokolle abzuschalten
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
     # URL, UNC or Local Path
     if ($UseWhiteList) {
         $ListType = "included_apps.txt"
