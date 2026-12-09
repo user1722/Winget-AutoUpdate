@@ -107,6 +107,24 @@ Update dann warten: `$SkipWhileConnected = $true` (hoechstens 1 Tag).
 Download-Fehler `0x80072EFF` (Verbindung zurueckgesetzt) liegt nicht am Mod, sondern
 am Weg zu uvnc.eu - mit `Test-UltraVNCDownload.ps1` (Live Response) eingrenzen.
 
+## PowerShell 7
+
+Ab PowerShell 7.7 liefert Microsoft nur noch MSIX; 7.6 (LTS) gibt es weiter als MSI.
+winget kann eine MSI-Installation nicht auf MSIX umstellen ("install technology is
+different"), und als SYSTEM scheitert MSIX mit `0x80070057`.
+
+`Microsoft.PowerShell-preinstall.ps1` (nur bei einer MSI-Installation):
+- Angebot einer anderen Linie (7.7 und neuer, nur MSIX) -> ausgelassen (`MODSKIP`)
+- gibt es einen neueren Patch der installierten Linie (z. B. 7.6.12), wird er als MSI
+  eingespielt: `winget upgrade --id Microsoft.PowerShell --version <7.6.x> --installer-type wix`
+- laeuft `pwsh.exe`, wartet das Update hoechstens 3 Tage (`$MaxDeferDays`)
+- aeltere MSI-Installationen (7.4/7.5, Support-Ende 10.11.2026) werden auf 7.6 gehoben
+- `$MsiLine` im Mod legt die MSI-Linie fest (Standard `7.6`)
+- MSIX-Installationen und Erstinstallationen (`winget-install.ps1`) bleiben unberuehrt
+
+7.6 (LTS) hat Support bis 14.11.2028. Fuer einen Wechsel auf MSIX muss
+das MSI deinstalliert und MSIX pro Rechner bereitgestellt werden (Intune).
+
 ## Versionen des Helfers
 
 - 1.1.0 ModState abgesichert, Tray-Neustart als Benutzer statt ServiceUI/SYSTEM, Aufschub gehaertet
