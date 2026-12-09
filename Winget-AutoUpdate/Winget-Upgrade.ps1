@@ -1,12 +1,12 @@
 #region LOAD FUNCTIONS
 
-# Sturcz Anpassungen Funktionen eingefügt.
+# ST Anpassungen Funktionen eingefügt.
 
 # Get the Working Dir
 [string]$Script:WorkingDir = $PSScriptRoot;
 
 # Get Functions
-# Sturcz Sicherheit: Funktionsdateien laufen als SYSTEM. NICHT geladen werden Verknuepfungen und
+# ST Sicherheit: Funktionsdateien laufen als SYSTEM. NICHT geladen werden Verknuepfungen und
 # unbekannte Dateien, die nicht SYSTEM, Administratoren oder TrustedInstaller gehoeren (z. B. von
 # einem Benutzer abgelegt). Bekannte WAU-Dateien mit anderem Besitzer (manuelle Installation durch
 # einen Admin) werden geladen; Invoke-WAUSelfProtect uebernimmt danach den Besitz.
@@ -31,7 +31,7 @@ Get-ChildItem -Path "$($Script:WorkingDir)\functions" -File -Filter "*.ps1" -Dep
 <# MAIN #>
 
 # Config console output encoding
-# Sturcz Sicherheit: cmd mit vollem Pfad (Haertung aus dem Original 2.7)
+# ST Sicherheit: cmd mit vollem Pfad (Haertung aus dem Original 2.7)
 $null = & "$env:WINDIR\System32\cmd.exe" /c '';
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8;
 $Script:ProgressPreference = [System.Management.Automation.ActionPreference]::SilentlyContinue;
@@ -43,7 +43,7 @@ $Script:ProgressPreference = [System.Management.Automation.ActionPreference]::Si
 [string]$Script:GitHub_Repo = "Winget-AutoUpdate";
 
 # Log initialization
-# Sturcz Sicherheit: Benutzerlaeufe schreiben in ein eigenes Log im Benutzerprofil. Vorher bekamen alle
+# ST Sicherheit: Benutzerlaeufe schreiben in ein eigenes Log im Benutzerprofil. Vorher bekamen alle
 # authentifizierten Benutzer Aendern-Rechte auf logs\updates.log (Protokoll aenderbar/loeschbar).
 if ([System.Security.Principal.WindowsIdentity]::GetCurrent().IsSystem) {
     [string]$LogFile = [System.IO.Path]::Combine($Script:WorkingDir, 'logs', 'updates.log');
@@ -96,7 +96,7 @@ if ($true -eq $IsSystem) {
         Write-ToLog "New log file created";
     }
 
-    # Sturcz Sicherheit:
+    # ST Sicherheit:
     # - keine Symlinks mehr in den Intune-Logordner (zeigten u. a. auf Dateien in Benutzerprofilen;
     #   im Original seit 2.8 entfernt)
     # - kein Neustart ueber ServiceUI.exe: damit liefen WAU, alle Installer und Mods als SYSTEM auf
@@ -110,7 +110,7 @@ if ($true -eq $IsSystem) {
         Write-ToLog -LogMsg "CHECK FOR APP UPDATES (System context - Connected user)" -IsHeader
     }
 
-    # Sturcz Sicherheit: WAU-Ordner bei jedem SYSTEM-Lauf pruefen/schuetzen (Server werden per
+    # ST Sicherheit: WAU-Ordner bei jedem SYSTEM-Lauf pruefen/schuetzen (Server werden per
     # Auto-Update aktualisiert, dabei laeuft der Installer nicht)
     Invoke-WAUSelfProtect $Script:WorkingDir
 }
@@ -175,9 +175,9 @@ if (Test-Network) {
         if ($true -eq $IsSystem) {
 
             #Get Current Version
-#Sturcz Anfang anpassung damit Version angezeigt wird
+#ST Anfang anpassung damit Version angezeigt wird
             $WAUCurrentVersion = $WAUConfig.DisplayVersion;
-#Sturcz Ende
+#ST Ende
             Write-ToLog "WAU current version: $WAUCurrentVersion";
 
             #Check if WAU update feature is enabled or not if run as System
@@ -216,7 +216,7 @@ if (Test-Network) {
                     $NewList = Test-ListPath $ListPathClean $WAUConfig.WAU_UseWhiteList $WAUConfig.InstallLocation.TrimEnd(" ", "\")
 					
 					
-					#Sturcz Anfang
+					#ST Anfang
 					# Test if the list path is a URL
 					if ($ListPathClean -like "http*" ) {
 					try {
@@ -244,7 +244,7 @@ if (Test-Network) {
 						Write-ToLog "Invalid URL format for list path: $ListPathClean" "Red"
 					$Script:ReachNoPath = $True
 					}
-					#sturcz ende	
+					#ST ende	
 									
 					
                     if ($ReachNoPath) {
@@ -291,7 +291,7 @@ if (Test-Network) {
                 $ModsPathClean = $($WAUConfig.WAU_ModsPath.TrimEnd(" ", "\", "/"))
                 Write-ToLog "WAU uses External Mods from: $ModsPathClean"
                 if ($ModsPathClean -like "*github.com*") {
-                    # Sturcz: GitHub-Ordner ueber die API mit Pruefsumme. Test-ModsPath wird hier NICHT
+                    # ST: GitHub-Ordner ueber die API mit Pruefsumme. Test-ModsPath wird hier NICHT
                     # mehr aufgerufen: es kann die GitHub-Seite nicht lesen und loescht dann lokale Mods.
                     $GitHubSync = Sync-WAUGitHubMods -ModsUrl $ModsPathClean -WAUPath $WAUConfig.InstallLocation.TrimEnd(" ", "\")
                     $NewMods = $GitHubSync.Downloaded
@@ -330,7 +330,7 @@ if (Test-Network) {
             $Mods = "$WorkingDir\mods"
             if (Test-Path "$Mods\_WAU-mods.ps1") {
                 Write-ToLog "Running Mods for WAU..." "Yellow"
-                # Sturcz: Exit-Code vorher auf 0 - ein leerer Mod liesse sonst einen alten Exit-Code
+                # ST: Exit-Code vorher auf 0 - ein leerer Mod liesse sonst einen alten Exit-Code
                 # stehen, und bei 1 startet WAU sich neu
                 $global:LASTEXITCODE = 0
                 & "$Mods\_WAU-mods.ps1"
@@ -492,7 +492,7 @@ if (Test-Network) {
             }
         }
     }
-#Sturcz Anfang
+#ST Anfang
 	else {
 	Write-ToLog "Critical: Winget Komponenten Fehlen" "red"
    	Install-Prerequisites
@@ -514,7 +514,7 @@ else{
 	Write-ToLog "End of process!" "Cyan"
     Exit 1
 }
-#Sturcz Ende
+#ST Ende
 
 #End
 Write-ToLog "End of process!" "Cyan"

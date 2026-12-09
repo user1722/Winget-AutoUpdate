@@ -1,4 +1,4 @@
-#Sturcz Anpassung an Ausnahmen fuer Install Mods
+#ST Anpassung an Ausnahmen fuer Install Mods
 <#
 .SYNOPSIS
 Install apps with Winget through Intune or SCCM.
@@ -124,7 +124,7 @@ function Test-ModsInstall ($AppID) {
 }
 
 #Upstream 2.10/2.12: -override.txt / -custom.txt / -arguments.txt auch bei Installationen.
-#Sturcz-Reihenfolge wie bei Test-ModsInstall: zuerst .\mods (Paket), dann WAU-mods.
+#ST-Reihenfolge wie bei Test-ModsInstall: zuerst .\mods (Paket), dann WAU-mods.
 function Get-ModsInstallArgs ($AppID) {
     $ModsOverride = $null
     $ModsCustom = $null
@@ -220,7 +220,7 @@ function Install-App ($AppID, $AppArgs) {
 
         #Install App
         Write-ToLog "-> Installing $AppID..." "Yellow"
-        #Upstream 2.10/2.12: Override/Custom/Arguments-Mods (Sturcz: ohne diese Dateien unveraendert,
+        #Upstream 2.10/2.12: Override/Custom/Arguments-Mods (ST: ohne diese Dateien unveraendert,
         #Argumente aus der Kommandozeile wie -v werden weiterhin angehaengt)
         $ModsOverride, $ModsCustom, $ModsArguments = Get-ModsInstallArgs $AppID
         $AppArgsArray = @()
@@ -413,7 +413,7 @@ if ("$env:PROCESSOR_ARCHITEW6432" -ne "ARM64") {
 }
 
 #Config console output encoding
-$null = & "$env:WINDIR\System32\cmd.exe" /c '' #Tip for ISE (Sturcz: voller Pfad)
+$null = & "$env:WINDIR\System32\cmd.exe" /c '' #Tip for ISE (ST: voller Pfad)
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $Script:ProgressPreference = 'SilentlyContinue'
 #Upstream 2.11: TLS 1.2 zuschalten, ohne andere Protokolle abzuschalten

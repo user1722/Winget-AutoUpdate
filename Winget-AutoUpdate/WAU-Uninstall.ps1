@@ -1,6 +1,6 @@
 <#
 
-Sturcz Anpassung
+ST Anpassung
 Links mit Romanitho austauschen gegen user1722
 //github.com/user1722/
 
@@ -38,7 +38,7 @@ Write-Host "`t     https://github.com/user1722/Winget-AutoUpdate`n" -ForegroundC
 Write-Host "`t________________________________________________________`n`n"
 
 function Remove-WAUReparsePoints ($Path) {
-    #Sturcz Sicherheit: Verknuepfungen (Junction/Symlink) im WAU-Ordner entfernen, BEVOR rekursiv
+    #ST Sicherheit: Verknuepfungen (Junction/Symlink) im WAU-Ordner entfernen, BEVOR rekursiv
     #geloescht wird. Remove-Item -Recurse folgt in Windows PowerShell 5.1 Verknuepfungen und loescht
     #dann im Ziel (z. B. in C:\Windows) - mit SYSTEM-Rechten. Entfernt wird nur die Verknuepfung selbst.
     if (-not $Path -or -not (Test-Path -LiteralPath $Path)) { return }
@@ -65,7 +65,7 @@ try {
     #Check if installed location exists and delete
     if (Test-Path ($InstallLocation)) {
 
-        Remove-WAUReparsePoints $InstallLocation #Sturcz Sicherheit
+        Remove-WAUReparsePoints $InstallLocation #ST Sicherheit
         if (!$NoClean) {
             Remove-Item "$InstallLocation\*" -Force -Recurse -Exclude "*.log"
         }

@@ -1,5 +1,5 @@
 #Send Notify Script
-#Sturcz
+#ST
 #Anpassung an launcher ID Windows.SystemToast.Winget.Notification
 #Anpassung Pfad WAUinstalledPath
 #get xml notif config
