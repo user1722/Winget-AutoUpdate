@@ -10,6 +10,8 @@
 #                      SYSTEM-Aufgaben) und bei jedem SYSTEM-Lauf (Invoke-WAUSelfProtect) genutzt.
 #  Invoke-WAUSelfProtect  Aufruf aus Winget-Upgrade.ps1; noetig, weil Server per Auto-Update
 #                      (WAU.zip) aktualisiert werden - dabei laeuft der Installer nicht.
+#  logs-Ordner         eigener gesperrter Ordner (nur SYSTEM/Administratoren schreiben, Benutzer
+#                      lesen). Korrekturen an Logdateien werden zu EINER Logzeile zusammengefasst.
 
 function Invoke-DirProtect ($ModsPath) {
     try {
@@ -251,6 +253,9 @@ function Protect-WAUTree {
 
     $q = @{ Root = $qRoot; Dir = $null; Stamp = $stamp; Base = $WAUPath; Trusted = $trusted; Res = $res }
 
+    #logs: im Ordner liegen auch Logs anderer Skripte - Korrekturen nur zaehlen, nicht einzeln melden
+    $logs = @{ Locked = $false; Items = @{}; Failed = 0 }
+
     $stack = New-Object System.Collections.Stack
     $stack.Push($WAUPath)
     while ($stack.Count -gt 0) {
@@ -278,7 +283,7 @@ function Protect-WAUTree {
                 $who = Get-WAUAccountName $owner
                 $takeOver = $false
                 if ($admins -contains $owner) { $takeOver = $true }
-                elseif ($top -eq 'logs' -and -not $isDir) { $takeOver = $true }
+                elseif ($top -eq 'logs' -and -not $isDir) { $takeOver = $true; $logs.Items[$rel] = $true }
                 elseif ($top -eq 'ModState') {
                     if (Move-WAUQuarantine -Item $e -Q $q -Reason "state file of $who") { $res.Alerts.Add("quarantined: $rel (owner $who)") }
                     continue
@@ -306,19 +311,38 @@ function Protect-WAUTree {
             }
 
             #Schreibrechte fuer Nicht-Admins entfernen (auch auf Logdateien)
-            if ($isDir) {
+            if ($isDir -and $rel -eq 'logs') {
+                #logs-Ordner selbst sperren (wie der Stammordner); Inhalt erbt danach nur noch Leserechte
+                if (-not (Test-DirProtect $e)) {
+                    if (Invoke-DirProtect $e) { $logs.Locked = $true } else { $res.Failures.Add('logs folder could not be write-protected') }
+                }
+                $stack.Push($e)
+            }
+            elseif ($isDir) {
                 if (Test-WAUUserWritable -Path $e) {
-                    try { Reset-WAUItemAcl -Path $e; $res.Actions.Add("user write access removed: $rel") }
-                    catch { $res.Failures.Add("permissions could not be fixed: $rel") }
+                    try {
+                        Reset-WAUItemAcl -Path $e
+                        if ($top -eq 'logs') { $logs.Items[$rel] = $true } else { $res.Actions.Add("user write access removed: $rel") }
+                    }
+                    catch { if ($top -eq 'logs') { $logs.Failed++ } else { $res.Failures.Add("permissions could not be fixed: $rel") } }
                 }
                 $stack.Push($e)
             }
             elseif (Test-WAUUserWritable -Path $e -Explicit) {
-                try { Reset-WAUItemAcl -Path $e -File; $res.Actions.Add("user write access removed: $rel") }
-                catch { $res.Failures.Add("permissions could not be fixed: $rel") }
+                try {
+                    Reset-WAUItemAcl -Path $e -File
+                    if ($top -eq 'logs') { $logs.Items[$rel] = $true } else { $res.Actions.Add("user write access removed: $rel") }
+                }
+                catch { if ($top -eq 'logs') { $logs.Failed++ } else { $res.Failures.Add("permissions could not be fixed: $rel") } }
             }
         }
     }
+    if ($logs.Locked -or $logs.Items.Count -gt 0) {
+        $msg = 'logs folder write-protected (write access only for SYSTEM/administrators)'
+        if ($logs.Items.Count -gt 0) { $msg += (', permissions of {0} log files reset' -f $logs.Items.Count) }
+        $res.Actions.Add($msg)
+    }
+    if ($logs.Failed -gt 0) { $res.Failures.Add(('logs folder: permissions of {0} log files could not be reset' -f $logs.Failed)) }
     foreach ($who in $takenOver.Keys) {
         $msg = '{0} WAU files belonged to {1} - ownership taken' -f $takenOver[$who], $who
         if ($Install) { $res.Actions.Add($msg) } else { $res.Alerts.Add("$msg (manual installation? otherwise reinstall WAU)") }
