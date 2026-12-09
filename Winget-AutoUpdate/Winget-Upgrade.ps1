@@ -213,7 +213,22 @@ if (Test-Network) {
                 $ListPathClean = $($WAUConfig.WAU_ListPath.TrimEnd(" ", "\", "/"))
                 Write-ToLog "WAU uses External Lists from: $ListPathClean"
                 if ($ListPathClean -ne "GPO") {
-                    $NewList = Test-ListPath $ListPathClean $WAUConfig.WAU_UseWhiteList $WAUConfig.InstallLocation.TrimEnd(" ", "\")
+                    #ST: Bei einer Datei-URL (.../included_apps.txt) laedt der ST-Block unten die Liste.
+                    #    Test-ListPath wuerde den Dateinamen ein zweites Mal anhaengen (immer 404) - auslassen.
+                    if ($ListPathClean -like "http*" -and $ListPathClean -match '_apps\.txt($|\?)') {
+                        $NewList = $False
+                    }
+                    else {
+                        $NewList = Test-ListPath $ListPathClean $WAUConfig.WAU_UseWhiteList $WAUConfig.InstallLocation.TrimEnd(" ", "\")
+                    }
+
+                    #ST: bisherige Liste merken - fuer die Pruefung nach dem Download
+                    if ($WAUConfig.WAU_UseWhiteList) { $STListFile = "$WorkingDir\included_apps.txt"; $STListType = 'white' }
+                    else { $STListFile = "$WorkingDir\excluded_apps.txt"; $STListType = 'black' }
+                    $STListOld = $null
+                    $STListShown = $False
+                    $STListKept = $False
+                    if (Test-Path -LiteralPath $STListFile) { $STListOld = @(Get-Content -LiteralPath $STListFile -ErrorAction SilentlyContinue) }
 					
 					
 					#ST Anfang
@@ -245,6 +260,30 @@ if (Test-Network) {
 					$Script:ReachNoPath = $True
 					}
 					#ST ende	
+
+					#ST Pruefung der geladenen Liste (ergaenzt den Block oben): leer oder eine Webseite
+					#   (z. B. Sperrseite eines Proxys/einer Firewall) -> bisherige Liste behalten
+					if ($ListPathClean -like "http*" -and $ReachNoPath) { $STListKept = $True }
+					elseif ($ListPathClean -like "http*") {
+						$STListNew = @(Get-Content -LiteralPath $STListFile -ErrorAction SilentlyContinue | Where-Object { $_.Trim() -and $_.Trim() -notlike '#*' })
+						if ($STListNew.Count -eq 0 -or ($STListNew -join "`n") -match '(?i)<\s*(!doctype|html|head|body|script)\b') {
+							if ($null -ne $STListOld) {
+								Set-Content -LiteralPath $STListFile -Value $STListOld
+								Write-ToLog "Downloaded list from $ListPathClean is empty or not an app list" "Red"
+								$STListKept = $True
+							}
+							else {
+								Remove-Item -LiteralPath $STListFile -Force -ErrorAction SilentlyContinue
+								Write-ToLog "Downloaded list from $ListPathClean is empty or not an app list" "Red"
+							}
+						}
+						else {
+							$STListState = 'changed'
+							if ($null -ne $STListOld -and (($STListOld | ForEach-Object { $_.Trim() }) -join "`n") -eq ((Get-Content -LiteralPath $STListFile | ForEach-Object { $_.Trim() }) -join "`n")) { $STListState = 'unchanged' }
+							Write-ToLog "List ($STListType) downloaded: $($STListNew.Count) entries, $STListState" "Green"
+							$STListShown = $True
+						}
+					}
 									
 					
                     if ($ReachNoPath) {
@@ -255,7 +294,8 @@ if (Test-Network) {
                             }
                         }
                         else {
-                            if ($ListPathClean -match "_apps.txt") {
+                            #ST: Datei-URLs sind hier gewollt (ST-Block) - Hinweis nur ohne Dateinamen sinnvoll
+                            if ($ListPathClean -match "_apps.txt" -and $ListPathClean -notlike "http*") {
                                 Write-ToLog "PATH must end with a Directory, not a File..." "Red"
                             }
                         }
@@ -272,10 +312,12 @@ if (Test-Network) {
                     }
                     else {
                         if ($WAUConfig.WAU_UseWhiteList -and (Test-Path "$WorkingDir\included_apps.txt")) {
-                            Write-ToLog "List (white) is up to date." "Green"
+                            if ($STListKept) { Write-ToLog "List (white) not updated - previous local list is used." "Yellow" }
+                            elseif (-not $STListShown) { Write-ToLog "List (white) is up to date." "Green" }
                         }
                         elseif (!$WAUConfig.WAU_UseWhiteList -and (Test-Path "$WorkingDir\excluded_apps.txt")) {
-                            Write-ToLog "List (black) is up to date." "Green"
+                            if ($STListKept) { Write-ToLog "List (black) not updated - previous local list is used." "Yellow" }
+                            elseif (-not $STListShown) { Write-ToLog "List (black) is up to date." "Green" }
                         }
                         else {
                             Write-ToLog "Critical: White/Black List doesn't exist, exiting..." "Red"
