@@ -6,7 +6,26 @@
 [string]$Script:WorkingDir = $PSScriptRoot;
 
 # Get Functions
-Get-ChildItem -Path "$($Script:WorkingDir)\functions" -File -Filter "*.ps1" -Depth 0 | ForEach-Object { . $_.FullName; }
+# Sturcz Sicherheit: Funktionsdateien laufen als SYSTEM. NICHT geladen werden Verknuepfungen und
+# unbekannte Dateien, die nicht SYSTEM, Administratoren oder TrustedInstaller gehoeren (z. B. von
+# einem Benutzer abgelegt). Bekannte WAU-Dateien mit anderem Besitzer (manuelle Installation durch
+# einen Admin) werden geladen; Invoke-WAUSelfProtect uebernimmt danach den Besitz.
+# Neue eigene Funktionsdateien muessen hier NICHT eingetragen werden, solange sie wie ueblich per
+# Installer oder Auto-Update kommen (Besitzer SYSTEM/Administratoren).
+$Script:SkippedFunctions = @();
+$TrustedOwnerSids = @('S-1-5-18', 'S-1-5-32-544', 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464');
+$KnownFunctionFiles = @('Add-ScopeMachine.ps1', 'Add-Shortcut.ps1', 'Compare-SemVer.ps1', 'Confirm-Installation.ps1', 'Get-AZCopy.ps1', 'Get-AppInfo.ps1',
+    'Get-ExcludedApps.ps1', 'Get-IncludedApps.ps1', 'Get-NotifLocale.ps1', 'Get-WAUAvailableVersion.ps1', 'Get-WAUConfig.ps1', 'Get-WingetCmd.ps1',
+    'Get-WingetOutdatedApps.ps1', 'Get-WingetSystemApps.ps1', 'Install-Prerequisites.ps1', 'Invoke-DirProtect.ps1', 'Invoke-LogRotation.ps1',
+    'New-WAUSecureTempDir.ps1', 'Start-NotifTask.ps1', 'Sync-WAUGitHubMods.ps1', 'Test-ListPath.ps1', 'Test-Mods.ps1', 'Test-ModsPath.ps1',
+    'Test-Network.ps1', 'Test-PendingReboot.ps1', 'Update-App.ps1', 'Update-StoreApps.ps1', 'Update-WAU.ps1', 'Write-ToLog.ps1');
+Get-ChildItem -Path "$($Script:WorkingDir)\functions" -File -Filter "*.ps1" -Depth 0 | ForEach-Object {
+    $FunctionOwner = '';
+    try { $FunctionOwner = (Get-Acl -LiteralPath $_.FullName).GetOwner([System.Security.Principal.SecurityIdentifier]).Value; } catch { }
+    if ($_.Attributes -band [System.IO.FileAttributes]::ReparsePoint) { $Script:SkippedFunctions += "$($_.Name) (link)"; }
+    elseif (($TrustedOwnerSids -notcontains $FunctionOwner) -and ($KnownFunctionFiles -notcontains $_.Name)) { $Script:SkippedFunctions += "$($_.Name) (owner $FunctionOwner)"; }
+    else { . $_.FullName; }
+}
 #endregion LOAD FUNCTIONS
 
 <# MAIN #>
@@ -21,10 +40,20 @@ $Script:ProgressPreference = [System.Management.Automation.ActionPreference]::Si
 [string]$Script:GitHub_Repo = "Winget-AutoUpdate";
 
 # Log initialization
-[string]$LogFile = [System.IO.Path]::Combine($Script:WorkingDir, 'logs', 'updates.log');
+# Sturcz Sicherheit: Benutzerlaeufe schreiben in ein eigenes Log im Benutzerprofil. Vorher bekamen alle
+# authentifizierten Benutzer Aendern-Rechte auf logs\updates.log (Protokoll aenderbar/loeschbar).
+if ([System.Security.Principal.WindowsIdentity]::GetCurrent().IsSystem) {
+    [string]$LogFile = [System.IO.Path]::Combine($Script:WorkingDir, 'logs', 'updates.log');
+}
+else {
+    [string]$LogFile = [System.IO.Path]::Combine($env:LOCALAPPDATA, 'Winget-AutoUpdate', 'logs', 'updates.log');
+}
 
 #region Get settings and Domain/Local Policies (GPO) if activated.
 Write-ToLog "Reading WAUConfig";
+if ($Script:SkippedFunctions.Count -gt 0) {
+    Write-ToLog "Security WARNING: function files NOT loaded: $($Script:SkippedFunctions -join ', ')" "Red";
+}
 $Script:WAUConfig = Get-WAUConfig;
 
 if ($WAUConfig.WAU_ActivateGPOManagement -eq 1) {
@@ -77,6 +106,10 @@ if ($true -eq $IsSystem) {
     else {
         Write-ToLog -LogMsg "CHECK FOR APP UPDATES (System context - Connected user)" -IsHeader
     }
+
+    # Sturcz Sicherheit: WAU-Ordner bei jedem SYSTEM-Lauf pruefen/schuetzen (Server werden per
+    # Auto-Update aktualisiert, dabei laeuft der Installer nicht)
+    Invoke-WAUSelfProtect $Script:WorkingDir
 }
 else {
     Write-ToLog -LogMsg "CHECK FOR APP UPDATES (User context)" -IsHeader
@@ -294,6 +327,9 @@ if (Test-Network) {
             $Mods = "$WorkingDir\mods"
             if (Test-Path "$Mods\_WAU-mods.ps1") {
                 Write-ToLog "Running Mods for WAU..." "Yellow"
+                # Sturcz: Exit-Code vorher auf 0 - ein leerer Mod liesse sonst einen alten Exit-Code
+                # stehen, und bei 1 startet WAU sich neu
+                $global:LASTEXITCODE = 0
                 & "$Mods\_WAU-mods.ps1"
                 $ModsExitCode = $LASTEXITCODE
                 #If _WAU-mods.ps1 has ExitCode 1 - Re-run WAU
