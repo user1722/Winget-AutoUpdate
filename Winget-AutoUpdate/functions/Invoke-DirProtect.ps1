@@ -1,7 +1,7 @@
 #Function to check if a directory is secured.
 #Security: Some directories must be protected (Users could create scripts of their own - then they'll run in System Context)!
-#Sturcz wird benoetigt fuer manuellen install
-#Sturcz Sicherheit (Dezember 2026):
+#ST wird benoetigt fuer manuellen install
+#ST Sicherheit (Dezember 2026):
 #  Invoke-DirProtect   sperrt einen Ordner: Besitzer Administratoren, keine Vererbung,
 #                      SYSTEM/Administratoren Vollzugriff, Benutzer nur Lesen/Ausfuehren
 #  Test-DirProtect     prueft genau das

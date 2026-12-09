@@ -1,6 +1,6 @@
-#Anpassungen Sturcz
+#Anpassungen ST
 #Anpassungen von Return Werten für Install Skript
-#Sturcz Sicherheit: Downloads in einen geschuetzten Temp-Ordner (New-WAUSecureTempDir) statt mit
+#ST Sicherheit: Downloads in einen geschuetzten Temp-Ordner (New-WAUSecureTempDir) statt mit
 #festem Namen nach C:\Windows\Temp; VC++ nur mit gueltiger Microsoft-Signatur starten;
 #VC++-Link aka.ms/vc14 (liefert 14.50+, der alte VS-2022-Link nur 14.44 -> erreichte die
 #Mindestversion 14.50 nie und lud bei jedem Lauf neu)

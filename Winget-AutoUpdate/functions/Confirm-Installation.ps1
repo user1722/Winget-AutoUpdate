@@ -1,6 +1,6 @@
 Function Confirm-Installation ($AppName, $AppVer) {
 
-    #Sturcz Sicherheit: Export in einen geschuetzten Temp-Ordner. Vorher fester Name
+    #ST Sicherheit: Export in einen geschuetzten Temp-Ordner. Vorher fester Name
     #C:\Windows\Temp\InstalledApps.json: ein Benutzer konnte die Datei vorab anlegen und den Inhalt
     #aendern -> WAU haelt ein Update fuer erfolgreich/fehlgeschlagen, wie der Benutzer will.
     if (-not (Get-Command New-WAUSecureTempDir -ErrorAction SilentlyContinue)) { . (Join-Path $PSScriptRoot 'New-WAUSecureTempDir.ps1') }

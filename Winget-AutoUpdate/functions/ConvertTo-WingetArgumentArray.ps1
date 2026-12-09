@@ -1,5 +1,5 @@
 #Uebernommen aus dem Original (Romanitho/Winget-AutoUpdate 2.9/2.11): Argumente pro App
-#Sturcz: Get-ModsArguments ist eine eigene, zusaetzliche Funktion - Test-Mods bleibt unveraendert.
+#ST: Get-ModsArguments ist eine eigene, zusaetzliche Funktion - Test-Mods bleibt unveraendert.
 
 function ConvertTo-WingetArgumentArray {
     #Zerlegt eine Argumentzeile fuer winget in einzelne Argumente; beachtet "..." und '...'

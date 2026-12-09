@@ -1,6 +1,6 @@
 #Function to update WAU
 
-#Sturcz Anpassung
+#ST Anpassung
 #Links mit Romanitho austauschen gegen user1722
 #Added Funktion Install mit Zip
 
@@ -20,7 +20,7 @@ function Update-WAU {
     try {
         Write-ToLog "Downloading the GitHub Repository version $WAUAvailableVersion" "Cyan"
 
-        #Sturcz Sicherheit: geschuetzter Temp-Ordner mit Zufallsnamen. Vorher Zeitstempel in
+        #ST Sicherheit: geschuetzter Temp-Ordner mit Zufallsnamen. Vorher Zeitstempel in
         #C:\Windows\Temp: ein Benutzer konnte den Ordner vorab anlegen und das MSI austauschen.
         if (-not (Get-Command New-WAUSecureTempDir -ErrorAction SilentlyContinue)) { . (Join-Path $PSScriptRoot 'New-WAUSecureTempDir.ps1') }
         $MsiFolder = New-WAUSecureTempDir -Prefix 'WAU-Update'
@@ -53,7 +53,7 @@ function Update-WAU {
 
             Write-ToLog "No MSI found yet."
 
-            #Sturcz Sicherheit: Zip und Entpacken im geschuetzten Temp-Ordner, nicht im WAU-Ordner
+            #ST Sicherheit: Zip und Entpacken im geschuetzten Temp-Ordner, nicht im WAU-Ordner
             #(dort konnten Benutzer vorab einen Ordner WAU_update mit eigenen Skripten anlegen,
             #die dann in den functions-Ordner kopiert wurden)
             if (-not (Get-Command New-WAUSecureTempDir -ErrorAction SilentlyContinue)) { . (Join-Path $PSScriptRoot 'New-WAUSecureTempDir.ps1') }
@@ -73,7 +73,7 @@ function Update-WAU {
             #Update scritps
             Write-ToLog "Updating WAU..." "Yellow"
             $TempPath = (Resolve-Path "$location\Winget-AutoUpdate\")[0].Path
-            #Sturcz Sicherheit: ServiceUI.exe wird nicht mehr verwendet und nie mehr mitkopiert
+            #ST Sicherheit: ServiceUI.exe wird nicht mehr verwendet und nie mehr mitkopiert
             if ($TempPath) {
                 Copy-Item -Path "$TempPath\*" -Destination "$WorkingDir\" -Exclude ("icons", "ServiceUI.exe") -Recurse -Force
             }

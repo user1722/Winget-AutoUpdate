@@ -1,10 +1,10 @@
 #Function to update an App
 
-#Sturcz anpassung der Preinstall für abbruch bei Prozess fehler Skripte
+#ST anpassung der Preinstall für abbruch bei Prozess fehler Skripte
 Function Update-App ($app) {
 
     #Upstream 2.9/2.11: Argumente pro App ({AppID}-arguments.txt) und Versions-Pin (--version / -v).
-    #Sturcz: nur ergaenzt - Preinstall-/Exit-Code-Logik weiter unten bleibt unveraendert.
+    #ST: nur ergaenzt - Preinstall-/Exit-Code-Logik weiter unten bleibt unveraendert.
     #Abweichend vom Original wird nie heruntergestuft: ist die installierte Version neuer als der Pin,
     #wird die App uebersprungen.
     $ModsArguments = Get-ModsArguments $($app.Id)

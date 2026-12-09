@@ -1,4 +1,4 @@
-#Sturcz Sicherheit
+#ST Sicherheit
 #Legt einen Temp-Ordner mit zufaelligem Namen an, auf den nur SYSTEM, Administratoren und
 #der aufrufende Benutzer Zugriff haben. Rechte werden beim Anlegen gesetzt (kein Zeitfenster).
 #Hintergrund: Als SYSTEM ist %TEMP% = C:\Windows\Temp. Dort duerfen Benutzer Dateien anlegen.

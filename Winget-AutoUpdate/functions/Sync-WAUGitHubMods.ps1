@@ -1,4 +1,4 @@
-#Sturcz Sicherheit / Zuverlaessigkeit
+#ST Sicherheit / Zuverlaessigkeit
 #Gleicht den Mods-Ordner mit einem GitHub-Ordner ab (ersetzt den alten Block in Winget-Upgrade.ps1).
 #  - Dateiliste ueber die GitHub-API; mit ETag (If-None-Match): unveraenderte Liste = Antwort 304,
 #    die zaehlt nicht gegen das API-Limit (60 Abfragen/Stunde je oeffentlicher IP ohne Anmeldung)

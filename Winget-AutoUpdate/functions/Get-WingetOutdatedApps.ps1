@@ -15,7 +15,7 @@ Param(
     }
 
     #Get list of available upgrades on winget format
-    #Sturcz: Fehler abfangen (Haertung aus dem Original 2.7)
+    #ST: Fehler abfangen (Haertung aus dem Original 2.7)
     try {
         $upgradeResult = & $Winget upgrade --source $src | Where-Object { $_ -notlike "   *" } | Out-String
     }

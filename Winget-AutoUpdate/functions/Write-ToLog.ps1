@@ -10,7 +10,7 @@ function Write-ToLog {
     )
 
     #Create file if doesn't exist
-    #Sturcz Sicherheit: keine Aendern-Rechte mehr fuer alle Benutzer auf die Logdatei (Protokoll war
+    #ST Sicherheit: keine Aendern-Rechte mehr fuer alle Benutzer auf die Logdatei (Protokoll war
     #von jedem Benutzer aenderbar/loeschbar). Benutzerlaeufe loggen ins eigene Profil (Winget-Upgrade.ps1).
     if (!(Test-Path $LogFile)) {
         New-Item -ItemType File -Path $LogFile -Force | Out-Null

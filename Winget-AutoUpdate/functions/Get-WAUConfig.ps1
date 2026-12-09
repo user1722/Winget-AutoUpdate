@@ -1,4 +1,4 @@
-#Sturcz Anpassung der Pfade
+#ST Anpassung der Pfade
 
 Function Get-WAUConfig {
 

@@ -1,6 +1,6 @@
 #Function to get the latest WAU available version on Github
 
-#Sturcz Anpassung
+#ST Anpassung
 #Links mit Romanitho austauschen gegen user1722
 #//github.com/user1722/
 
