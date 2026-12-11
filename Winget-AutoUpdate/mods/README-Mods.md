@@ -94,6 +94,9 @@ standardmaessig Dateien und Ordner anlegen, deshalb:
   danach geloescht), nur aus `Program Files`. Bis 1.0.x lief das ueber ServiceUI.exe:
   damit liefen die Programme als SYSTEM auf dem Benutzer-Desktop.
 - Ein Aufschub mit Datum in der Zukunft wird ignoriert (kein Endlos-Aufschub).
+- Der Mods-Ordner wird bei jedem Lauf mit GitHub abgeglichen: lokal veraenderte Mods werden
+  durch die GitHub-Fassung ersetzt (Meldung im Log), Mods, die es auf GitHub nicht gibt, geloescht.
+  Eigene Mods also immer ueber GitHub verteilen, nicht lokal ablegen.
   Laesst sich der Aufschub nicht speichern, laeuft das Update.
 
 ## UltraVNC
