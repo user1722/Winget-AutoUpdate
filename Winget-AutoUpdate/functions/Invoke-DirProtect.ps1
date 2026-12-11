@@ -139,7 +139,7 @@ function Get-WAUKnownItems {
             'Get-WingetCmd.ps1', 'Get-WingetOutdated.ps1', 'Get-WingetOutdatedApps.ps1', 'Get-WingetSystemApps.ps1', 'Install-Prerequisites.ps1',
             'Invoke-DirProtect.ps1', 'Invoke-LogRotation.ps1', 'Invoke-ModsProtect.ps1', 'Invoke-PostUpdateActions.ps1', 'New-WAUSecureTempDir.ps1',
             'Parse-WingetArguments.ps1', 'Set-UpdateDeadline.ps1', 'Start-Init.ps1', 'Start-NotifTask.ps1', 'Start-UpdatePromptTask.ps1',
-            'Start-WAUUpdateCheck.ps1', 'Sync-WAUGitHubMods.ps1', 'Test-ListPath.ps1', 'Test-Mods.ps1', 'Test-ModsPath.ps1', 'Test-Network.ps1',
+            'Set-WAUTls.ps1', 'Start-WAUUpdateCheck.ps1', 'Sync-WAUGitHubMods.ps1', 'Test-ListPath.ps1', 'Test-Mods.ps1', 'Test-ModsPath.ps1', 'Test-Network.ps1',
             'Test-PendingReboot.ps1', 'Test-WAUMods.ps1', 'Update-App.ps1', 'Update-StoreApps.ps1', 'Update-WAU.ps1', 'Update-WinGet.ps1',
             'Write-CMTraceLog.ps1', 'Write-Log.ps1', 'Write-ToLog.ps1')
         Config    = @('WAU-MSI_Actions.ps1', 'about.xml', 'default_excluded_apps.txt', 'included_apps.txt', 'excluded_apps.txt')

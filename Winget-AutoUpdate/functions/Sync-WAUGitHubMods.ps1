@@ -6,7 +6,10 @@
 #    Mods-Ordner kommt; abgebrochene Downloads oder alte Fassungen aus dem raw-Cache werden verworfen
 #  - .ps1 wird vorher auf Syntaxfehler geprueft
 #  - Download in einen geschuetzten Temp-Ordner, dann Austausch der fertigen Datei
-#  - lokale Mods werden nur geloescht, wenn die API eine vollstaendige, frische Liste geliefert hat
+#  - jeder Lauf vergleicht die lokalen Mods mit der Liste: lokal veraenderte Dateien werden durch die
+#    GitHub-Fassung ersetzt (Meldung im Log)
+#  - lokale Mods, die es auf GitHub nicht gibt, werden geloescht, wenn die Liste frisch ist oder
+#    GitHub sie per 304 als unveraendert bestaetigt hat (nicht bei Limit oder Fehler)
 #  - API nicht erreichbar oder Limit erreicht: vorhandene Mods bleiben unveraendert
 #Rueckgabe: Ok (Liste verfuegbar), Downloaded, Deleted
 
@@ -51,8 +54,10 @@ function Sync-WAUGitHubMods {
 
     $listing = $null
     $fresh = $false
+    $confirmed = $false
     try {
-        [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+        if (-not (Get-Command Set-WAUTls -ErrorAction SilentlyContinue)) { . (Join-Path $PSScriptRoot 'Set-WAUTls.ps1') }
+        Set-WAUTls
         $req = [System.Net.HttpWebRequest]::Create($ApiUrl)
         $req.UserAgent = 'WAU-Updater'
         $req.Accept = 'application/vnd.github+json'
@@ -86,6 +91,7 @@ function Sync-WAUGitHubMods {
         if ($we -and $we.Response) { $code = [int]$we.Response.StatusCode }
         if ($code -eq 304 -and $cache) {
             $listing = @($cache.Files)
+            $confirmed = $true
             Write-ToLog "GitHub mods: list unchanged (304)"
         }
         elseif ($code -eq 403 -or $code -eq 429) {
@@ -105,7 +111,15 @@ function Sync-WAUGitHubMods {
     foreach ($f in $listing) {
         if ($f.name -notmatch $AllowedPattern) { continue }
         $dest = Join-Path $ModsDir $f.name
-        if ((Test-Path -LiteralPath $dest) -and ((Get-WAUGitBlobSha -Path $dest) -eq $f.sha)) { continue }
+        $localChange = $false
+        if (Test-Path -LiteralPath $dest) {
+            $localSha = Get-WAUGitBlobSha -Path $dest
+            if ($localSha -eq $f.sha) { continue }
+            # Entspricht die lokale Datei nicht der letzten bekannten GitHub-Fassung, wurde sie lokal veraendert
+            $known = $null
+            if ($cache) { $known = @($cache.Files | Where-Object { $_.name -eq $f.name }) | Select-Object -First 1 }
+            if (-not $known -or [string]$known.sha -ne $localSha) { $localChange = $true }
+        }
         if (-not $staging) {
             if (-not (Get-Command New-WAUSecureTempDir -ErrorAction SilentlyContinue)) { . (Join-Path $PSScriptRoot 'New-WAUSecureTempDir.ps1') }
             $staging = New-WAUSecureTempDir -Prefix 'WAU-Mods'
@@ -127,20 +141,21 @@ function Sync-WAUGitHubMods {
                 }
             }
             Copy-Item -LiteralPath $tmp -Destination $dest -Force -ErrorAction Stop
-            Write-ToLog "GitHub mods: updated $($f.name)"
+            if ($localChange) { Write-ToLog "GitHub mods: $($f.name) was changed locally - replaced by the GitHub version" "Yellow" }
+            else { Write-ToLog "GitHub mods: updated $($f.name)" }
             $result.Downloaded++
         }
         catch { Write-ToLog "GitHub mods: download of $($f.name) failed: $($_.Exception.Message)" "Red" }
     }
     if ($staging) { Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction SilentlyContinue }
 
-    # Loeschen nur mit frischer, nicht leerer Liste
-    if ($fresh -and $listing.Count -gt 0) {
+    # Loeschen nur mit frischer oder per 304 bestaetigter, nicht leerer Liste
+    if (($fresh -or $confirmed) -and $listing.Count -gt 0) {
         $names = @($listing | ForEach-Object { $_.name })
         foreach ($local in @(Get-ChildItem -LiteralPath $ModsDir -File -ErrorAction SilentlyContinue)) {
             if ($local.Name -match $AllowedPattern -and $names -notcontains $local.Name) {
                 Remove-Item -LiteralPath $local.FullName -Force -ErrorAction SilentlyContinue
-                Write-ToLog "GitHub mods: removed $($local.Name) (no longer on GitHub)"
+                Write-ToLog "GitHub mods: removed $($local.Name) (not on GitHub)"
                 $result.Deleted++
             }
         }
