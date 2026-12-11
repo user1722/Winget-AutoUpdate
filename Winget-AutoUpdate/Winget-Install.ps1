@@ -74,6 +74,7 @@ else {
 . "$realPath\functions\Compare-SemVer.ps1"
 . "$realPath\functions\New-WAUSecureTempDir.ps1"
 . "$realPath\functions\ConvertTo-WingetArgumentArray.ps1"
+. "$realPath\functions\Set-WAUTls.ps1"
 
 #Check if App exists in Winget Repository
 function Confirm-Exist ($AppID) {
@@ -416,8 +417,8 @@ if ("$env:PROCESSOR_ARCHITEW6432" -ne "ARM64") {
 $null = & "$env:WINDIR\System32\cmd.exe" /c '' #Tip for ISE (ST: voller Pfad)
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $Script:ProgressPreference = 'SilentlyContinue'
-#Upstream 2.11: TLS 1.2 zuschalten, ohne andere Protokolle abzuschalten
-[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+#ST: TLS 1.2/1.3 je nach Windows, ohne andere Protokolle abzuschalten (Set-WAUTls)
+Set-WAUTls
 
 #Check if current process is elevated (System or admin user)
 $CurrentPrincipal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())

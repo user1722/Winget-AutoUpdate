@@ -6,25 +6,33 @@
 [string]$Script:WorkingDir = $PSScriptRoot;
 
 # Get Functions
-# ST Sicherheit: Funktionsdateien laufen als SYSTEM. NICHT geladen werden Verknuepfungen und
-# unbekannte Dateien, die nicht SYSTEM, Administratoren oder TrustedInstaller gehoeren (z. B. von
-# einem Benutzer abgelegt). Bekannte WAU-Dateien mit anderem Besitzer (manuelle Installation durch
-# einen Admin) werden geladen; Invoke-WAUSelfProtect uebernimmt danach den Besitz.
-# Neue eigene Funktionsdateien muessen hier NICHT eingetragen werden, solange sie wie ueblich per
-# Installer oder Auto-Update kommen (Besitzer SYSTEM/Administratoren).
+# ST Sicherheit: Funktionsdateien laufen als SYSTEM. Geladen werden NUR die Dateien aus
+# $KnownFunctionFiles (Stand dieser Version), egal wem andere Dateien gehoeren. Nicht geladen werden:
+#  - Verknuepfungen (Symlink/Junction)
+#  - Reste aelterer WAU-Versionen (Installation mit -NoClean) - still, sie werden nicht mehr gebraucht
+#  - alle anderen Dateien - Meldung "Security WARNING" im Log
+# Neue Funktionsdatei: hier eintragen (die Liste kommt mit derselben Version wie die Datei).
+# Bekannte Dateien mit fremdem Besitzer (manuelle Installation durch einen Admin) werden geladen;
+# Invoke-WAUSelfProtect uebernimmt danach den Besitz.
 $Script:SkippedFunctions = @();
-$TrustedOwnerSids = @('S-1-5-18', 'S-1-5-32-544', 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464');
+$UnlistedFunctions = @();
 $KnownFunctionFiles = @('Add-ScopeMachine.ps1', 'Add-Shortcut.ps1', 'Compare-SemVer.ps1', 'Confirm-Installation.ps1', 'ConvertTo-WingetArgumentArray.ps1', 'Get-AZCopy.ps1', 'Get-AppInfo.ps1',
     'Get-ExcludedApps.ps1', 'Get-IncludedApps.ps1', 'Get-NotifLocale.ps1', 'Get-WAUAvailableVersion.ps1', 'Get-WAUConfig.ps1', 'Get-WingetCmd.ps1',
     'Get-WingetOutdatedApps.ps1', 'Get-WingetSystemApps.ps1', 'Install-Prerequisites.ps1', 'Invoke-DirProtect.ps1', 'Invoke-LogRotation.ps1',
-    'New-WAUSecureTempDir.ps1', 'Start-NotifTask.ps1', 'Sync-WAUGitHubMods.ps1', 'Test-ListPath.ps1', 'Test-Mods.ps1', 'Test-ModsPath.ps1',
+    'New-WAUSecureTempDir.ps1', 'Start-NotifTask.ps1', 'Set-WAUTls.ps1', 'Sync-WAUGitHubMods.ps1', 'Test-ListPath.ps1', 'Test-Mods.ps1', 'Test-ModsPath.ps1',
     'Test-Network.ps1', 'Test-PendingReboot.ps1', 'Update-App.ps1', 'Update-StoreApps.ps1', 'Update-WAU.ps1', 'Write-ToLog.ps1');
 Get-ChildItem -Path "$($Script:WorkingDir)\functions" -File -Filter "*.ps1" -Depth 0 | ForEach-Object {
     $FunctionOwner = '';
     try { $FunctionOwner = (Get-Acl -LiteralPath $_.FullName).GetOwner([System.Security.Principal.SecurityIdentifier]).Value; } catch { }
     if ($_.Attributes -band [System.IO.FileAttributes]::ReparsePoint) { $Script:SkippedFunctions += "$($_.Name) (link)"; }
-    elseif (($TrustedOwnerSids -notcontains $FunctionOwner) -and ($KnownFunctionFiles -notcontains $_.Name)) { $Script:SkippedFunctions += "$($_.Name) (owner $FunctionOwner)"; }
+    elseif ($KnownFunctionFiles -notcontains $_.Name) { $UnlistedFunctions += [pscustomobject]@{ Name = $_.Name; Owner = $FunctionOwner }; }
     else { . $_.FullName; }
+}
+# Reste aelterer WAU-Versionen still uebergehen, alles andere melden
+$OldFunctionFiles = @();
+if (Get-Command Get-WAUKnownItems -ErrorAction SilentlyContinue) { $OldFunctionFiles = @((Get-WAUKnownItems).Functions); }
+foreach ($u in $UnlistedFunctions) {
+    if ($OldFunctionFiles -notcontains $u.Name) { $Script:SkippedFunctions += "$($u.Name) (unknown file, owner $($u.Owner))"; }
 }
 #endregion LOAD FUNCTIONS
 
@@ -35,9 +43,9 @@ Get-ChildItem -Path "$($Script:WorkingDir)\functions" -File -Filter "*.ps1" -Dep
 $null = & "$env:WINDIR\System32\cmd.exe" /c '';
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8;
 $Script:ProgressPreference = [System.Management.Automation.ActionPreference]::SilentlyContinue;
-# Upstream 2.11: TLS 1.2 fuer alle Downloads dieses Laufs zuschalten (Whitelist, Releases, Prerequisites),
-# ohne andere Protokolle abzuschalten
-[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12;
+# ST: TLS fuer alle Downloads dieses Laufs (Whitelist, Mods, Releases, Prerequisites): Vorgabe von
+# Windows behalten bzw. TLS 1.2 und - wo Windows es kann - TLS 1.3 zuschalten (Set-WAUTls)
+Set-WAUTls;
 
 # Set GitHub Repo
 [string]$Script:GitHub_Repo = "Winget-AutoUpdate";
