@@ -127,6 +127,7 @@ param(
 . "$PSScriptRoot\Winget-AutoUpdate\functions\Install-Prerequisites.ps1"
 . "$PSScriptRoot\Winget-AutoUpdate\functions\Invoke-DirProtect.ps1"
 . "$PSScriptRoot\Winget-AutoUpdate\functions\New-WAUSecureTempDir.ps1"
+. "$PSScriptRoot\Winget-AutoUpdate\functions\Set-WAUTls.ps1"
 #. "$PSScriptRoot\Winget-AutoUpdate\functions\Update-WinGet.ps1"
 . "$PSScriptRoot\Winget-AutoUpdate\functions\Update-StoreApps.ps1"
 . "$PSScriptRoot\Winget-AutoUpdate\functions\Add-Shortcut.ps1"
@@ -492,8 +493,8 @@ $null = cmd /c '' #Tip for ISE
 # Workaround for ARM64 (Access Denied / Win32 internal Server error)
 $Script:ProgressPreference = 'SilentlyContinue'
 
-#Upstream 2.11: TLS 1.2 zuschalten (Downloads der Prerequisites), ohne andere Protokolle abzuschalten
-[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+#ST: TLS 1.2/1.3 je nach Windows (Downloads der Prerequisites), ohne andere Protokolle abzuschalten
+Set-WAUTls
 
 #Set install log file
 $Script:LogFile = "$WAUinstallPath\logs\WAU-Installer.log"
